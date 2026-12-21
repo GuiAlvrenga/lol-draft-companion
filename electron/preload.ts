@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { CompanionApi, DataStatus, DraftState, LcuStatus } from '../shared/types'
+import type { ChampionBuilds, CompanionApi, DataStatus, DraftState, LcuStatus, OverlayState } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -30,6 +30,21 @@ const api: CompanionApi = {
     setEnemyLane: (cellId, lane) => ipcRenderer.invoke('draft:setEnemyLane', cellId, lane),
     startDemo: () => ipcRenderer.invoke('draft:startDemo'),
     stopDemo: () => ipcRenderer.invoke('draft:stopDemo'),
+    getBuilds: () => ipcRenderer.invoke('builds:get'),
+    onBuilds: (cb) => subscribe<ChampionBuilds | null>('builds:state', cb),
+    selectPlayer: (index) => ipcRenderer.invoke('builds:select', index),
+    getSelectedPlayer: () => ipcRenderer.invoke('builds:getSelected'),
+    importBuild: () => ipcRenderer.invoke('builds:import'),
+  },
+  overlay: {
+    getState: () => ipcRenderer.invoke('overlay:getState'),
+    onState: (cb) => subscribe<OverlayState | null>('overlay:state', cb),
+    setCompact: (compact) => ipcRenderer.invoke('overlay:setCompact', compact),
+    cyclePlayer: (delta) => ipcRenderer.invoke('overlay:cyclePlayer', delta),
+    hide: () => ipcRenderer.invoke('overlay:hide'),
+    setInteractive: (interactive) => ipcRenderer.send('overlay:interactive', interactive),
+    setEditing: (editing) => ipcRenderer.send('overlay:editing', editing),
+    saveNote: (text) => ipcRenderer.invoke('overlay:saveNote', text),
   },
   stats: {
     getPoolReference: () => ipcRenderer.invoke('stats:getPoolReference'),
@@ -38,6 +53,7 @@ const api: CompanionApi = {
     getStatus: () => ipcRenderer.invoke('data:getStatus'),
     onStatus: (cb) => subscribe<DataStatus>('data:status', cb),
     getChampions: () => ipcRenderer.invoke('data:getChampions'),
+    getStatic: () => ipcRenderer.invoke('data:getStatic'),
     refresh: () => ipcRenderer.invoke('data:refresh'),
   },
 }

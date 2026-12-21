@@ -26,7 +26,22 @@ App desktop pessoal para League of Legends: Champion Pool em tiers, recomendaç�
 
 Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ por padrão; dá para trocar no Hub), com cache em disco. Os win rates são **ajustados à média do elo**: no Esmeralda+ a média fica em ~51,6%, então o app desconta essa diferença para que 50% signifique equilibrado. Por isso um número pode aparecer ~1,5 ponto abaixo do site. Matchups com poucos jogos puxam para 50% na nota.
 
-Próximas fases: builds dos Top Monos e importação 1-clique (3), overlay e radar de ameaças (4).
+## Fase 3: builds dos Top Monos e importação 1-clique
+
+- **Top Players:** na tela de Draft, os melhores especialistas (OTPs) do campeão em foco na sua rota, buscados no KR, EUW, NA e no servidor da sua conta, ordenados por elo e PDL. Só SoloQ, nada de jogo profissional.
+- **Runas & Feitiços, Build e Ordem de Skills** do player selecionado: build inicial, botas + core, situacionais com mini-tag de função e a grade de skills do 1 ao 18.
+- **Importar Runas, Feitiços e Build:** cria a página de runas `DRAFT: <campeão>` (reaproveita a mesma página nas próximas vezes; se não houver espaço, substitui a página atual), troca os feitiços na Seleção e grava um Item Set na loja do jogo.
+- **Automático:** com **Auto-importar Runas** e/ou **Item Set na Loja** ligados, isso acontece sozinho quando você trava o campeão.
+- Fonte: [DeepLoL](https://www.deeplol.gg) (ranking de maestria por campeão e build de cada player), com cache de 12 h. O OneTricks.gg bloqueia acesso automático. A build é a geral do player no campeão (as fontes não separam build por matchup).
+
+## Fase 4: overlay in-game e Radar de Ameaças
+
+- **Overlay `Ctrl+X`:** janela transparente sempre por cima do jogo. O clique passa direto para o jogo, menos nos botões do painel. O atalho só fica registrado enquanto há partida rolando.
+- **Modo Compacto:** faixa mínima com próximo item (e quanto ouro falta) e a próxima skill. Com **Modo Compacto fixo** ligado, a faixa fica sempre visível na partida e o `Ctrl+X` abre o painel completo.
+- **Painel completo:** build do Mono com check nos itens que você já tem e `Falta: X ouro`, runas ativas, linha de skills 1–18 com o próximo ponto em destaque, Power Spike, nota da matchup (editável ali mesmo) e o seletor `< Build: Player >` para trocar de Mono sem sair do jogo.
+- **Radar de Ameaças (ao vivo):** lê a [Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api) a cada 2 s. O ouro de cada inimigo é estimado pelo valor dos itens + nível + CS (a API não informa o ouro dos outros), comparado com a média da partida. Também mostra KDA, perfil de dano (AD Burst, AP Burst, Crítico, Tanque, Cura Alta…) e itens fechados.
+- **Situacionais recomendados:** 2 a 3 itens priorizados pelas ameaças vivas, de preferência entre os situacionais que os Monos realmente usam, com o motivo (ex.: `Prioridade vs Viego 7/1`, `Vs burst Syndra`, `Vs MR Ornn`).
+- Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
 ## Como rodar (Windows)
 
@@ -47,12 +62,18 @@ Para gerar o instalador e a versão portátil em `release/`:
 npm run dist
 ```
 
-Dica: o overlay da Fase 4 exige o jogo em **Modo Janela Sem Bordas**.
+Dica: o overlay exige o jogo em **Modo Janela Sem Bordas**.
+
+## Como atualizar uma versão já instalada
+
+1. Baixe o código novo: `git pull` na pasta, ou baixe o ZIP de novo no GitHub e extraia por cima (fora do OneDrive).
+2. Na pasta, rode `npm install` e depois `npm run dist`.
+3. Feche o app e rode o novo `release\LoL Draft Companion Setup <versão>.exe`. Ele atualiza por cima e mantém pool, notas e configurações (ficam em `%APPDATA%`).
 
 ## Outros comandos
 
 ```bash
-npm test           # testes (LCU, Auto-Accept, Data Dragon, pool, motor do Draft com dados reais gravados)
+npm test           # testes (LCU, Auto-Accept, Data Dragon, pool, Draft, builds, importação, radar e overlay)
 npm run typecheck
 npm run build
 ```
@@ -64,20 +85,27 @@ Tudo em `%APPDATA%/LoL Draft Companion/`:
 - `store.json`: pool, configurações e notas de matchup
 - `ddragon/`: cache do patch (JSON + imagens)
 - `stats/`: cache das estatísticas do Lolalytics
+- `builds/`: cache das builds dos Monos (DeepLoL)
 
 ## Estrutura
 
 ```text
 electron/
-  main.ts                 janela, IPC e protocolo dd:// (imagens com cache)
+  main.ts                 janelas, IPC e protocolo dd:// (imagens com cache)
   preload.ts              ponte segura (contextBridge)
+  overlayWindow.ts        janela do overlay: transparente, always-on-top, click-through, atalho global
   services/
+    buildService.ts       Monos do campeão em foco + importação (runas, feitiços, Item Set)
+    liveClientApi.ts      Live Client Data API (127.0.0.1:2999)
+    overlayService.ts     estado do overlay durante a partida
+    threatEngine.ts       ouro estimado, perfil de ameaça, situacionais, power spike
     lcuClient.ts          lockfile/processo, WebSocket, Auto-Accept, histórico, Seleção de Campeões
     draftService.ts       liga a sessão da LCU ao motor e busca as estatísticas
     draftEngine.ts        rotas, nota 0-100, matchups, Raio-X, ban sugerido (funções puras)
     championTraits.ts     perfil de cada campeão (dano, CC, frontline, late)
     providers/
       matchupStats.ts     Lolalytics (listas por rota, counters, sinergia) com cache
+      otpBuilds.ts        DeepLoL (ranking de Monos e build de cada player) com cache
     dataDragon.ts         download e cache por patch
     localStore.ts         persistência em JSON
 shared/types.ts           tipos comuns ao main e à interface
@@ -85,7 +113,8 @@ src/
   screens/HubScreen.tsx   Champion Pool em 3 tiers
   screens/DraftScreen.tsx Draft 5v5, recomendações, matchups, Raio-X, notas
   screens/NotesScreen.tsx notas de matchup
-  components/             TopBar, cards, modal de campeão, painel de configurações
+  screens/OverlayScreen.tsx overlay in-game (completo e compacto)
+  components/             TopBar, cards, modal de campeão, configurações, BuildPanel, ícones de build
   store/appStore.ts       estado global (zustand)
 tests/                    testes com vitest
 ```

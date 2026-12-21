@@ -1,7 +1,7 @@
 {
   "name": "lol-draft-companion",
   "productName": "LoL Draft Companion",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Companion pessoal de Draft e Overlay para League of Legends",
   "main": "out/main/main.js",

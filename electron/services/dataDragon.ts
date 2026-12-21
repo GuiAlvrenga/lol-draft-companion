@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rm, stat, writeFile, rename } from 'node:fs/promises'
 import { dirname, join, normalize, sep } from 'node:path'
-import type { ChampionSummary, DataStatus } from '../../shared/types'
+import type { ChampionSummary, DataStatus, StaticData } from '../../shared/types'
 
 /**
  * Download e cache local do Riot Data Dragon, por patch.
@@ -130,6 +130,69 @@ export class DataDragon {
       championCount: this.champions.length,
       itemCount: Object.keys(items.data).length,
     })
+  }
+
+  private staticCache: StaticData | null = null
+  private abilityCache = new Map<string, Promise<{ key: string; name: string; image: string }[]>>()
+
+  /** Itens, feitiços e runas do patch atual, enxutos para a interface e os motores. */
+  async getStatic(): Promise<StaticData | null> {
+    const version = this.status.version
+    if (!version) return null
+    if (this.staticCache?.version === version) return this.staticCache
+    try {
+      const [items, spells, runes] = (await Promise.all([
+        this.readData(version, 'item'),
+        this.readData(version, 'summoner'),
+        this.readData(version, 'runesReforged'),
+      ])) as [
+        { data: Record<string, { name: string; gold: { total: number }; image: { full: string }; tags: string[]; description: string; maps?: Record<string, boolean> }> },
+        { data: Record<string, { key: string; name: string; image: { full: string } }> },
+        { id: number; name: string; icon: string; slots: { runes: { id: number; name: string; icon: string }[] }[] }[],
+      ]
+      const out: StaticData = { version, items: {}, spells: {}, runes: {}, abilities: {} }
+      for (const [id, it] of Object.entries(items.data)) {
+        // Marca anti-cura pela descrição (não existe tag para isso no Data Dragon).
+        const tags = /Feridas Dolorosas|Grievous/i.test(it.description) ? [...it.tags, 'AntiHeal'] : it.tags
+        out.items[id] = { name: it.name, gold: it.gold.total, image: it.image.full, tags }
+      }
+      for (const sp of Object.values(spells.data)) out.spells[sp.key] = { name: sp.name, image: sp.image.full }
+      for (const style of Array.isArray(runes) ? runes : []) {
+        out.runes[style.id] = { name: style.name, icon: style.icon }
+        for (const slot of style.slots) for (const r of slot.runes) out.runes[r.id] = { name: r.name, icon: r.icon }
+      }
+      this.staticCache = out
+      return out
+    } catch {
+      return null
+    }
+  }
+
+  /** Habilidades (Q, W, E, R) de um campeão, baixadas sob demanda e guardadas no cache do patch. */
+  abilities(championId: string): Promise<{ key: string; name: string; image: string }[]> {
+    const version = this.status.version
+    if (!version || !/^[A-Za-z0-9]+$/.test(championId)) return Promise.resolve([])
+    const cacheKey = `${version}/${championId}`
+    let p = this.abilityCache.get(cacheKey)
+    if (!p) {
+      p = (async () => {
+        const file = join(this.root, version, 'champion', `${championId}.json`)
+        let json: { data: Record<string, { spells: { name: string; image: { full: string } }[] }> }
+        try {
+          json = JSON.parse(await readFile(file, 'utf8'))
+        } catch {
+          json = (await this.fetchJson(`${BASE}/cdn/${version}/data/${LANGUAGE}/champion/${championId}.json`)) as typeof json
+          await this.writeJson(file, json)
+        }
+        const spells = json.data[championId]?.spells ?? []
+        return spells.slice(0, 4).map((sp, i) => ({ key: 'QWER'[i], name: sp.name, image: sp.image.full }))
+      })().catch(() => {
+        this.abilityCache.delete(cacheKey)
+        return []
+      })
+      this.abilityCache.set(cacheKey, p)
+    }
+    return p
   }
 
   /** Lê um arquivo de dados do patch atual (usado pelos motores das próximas fases). */

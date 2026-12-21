@@ -1,11 +1,16 @@
 import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron'
 import { join } from 'node:path'
-import type { Lane, PoolEntry, Settings } from '../shared/types'
+import type { Lane, OverlayState, PoolEntry, Settings } from '../shared/types'
+import { OverlayWindow } from './overlayWindow'
+import { BuildService } from './services/buildService'
 import { DataDragon } from './services/dataDragon'
 import { DraftService } from './services/draftService'
 import { LcuClient } from './services/lcuClient'
+import { LiveClientApi } from './services/liveClientApi'
 import { LocalStore } from './services/localStore'
+import { OverlayService } from './services/overlayService'
 import { MatchupStats } from './services/providers/matchupStats'
+import { OtpBuilds } from './services/providers/otpBuilds'
 
 // Protocolo dd:// serve imagens do Data Dragon com cache local em disco.
 protocol.registerSchemesAsPrivileged([
@@ -18,7 +23,25 @@ let lcu: LcuClient
 let dataDragon: DataDragon
 let matchupStats: MatchupStats
 let draft: DraftService | undefined
+let builds: BuildService
+let overlay: OverlayService
+let overlayWindow: OverlayWindow
 let lastChampionCount = 0
+let lastShortcut = ''
+
+// Só uma instância (o atalho global e a conexão com o cliente não podem duplicar).
+if (!app.requestSingleInstanceLock()) app.quit()
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  }
+})
+
+function sendOverlay(s: OverlayState | null): void {
+  send('overlay:state', s ? { ...s, compact: overlayWindow.getMode() === 'compact' } : null)
+}
 
 function send(channel: string, payload: unknown): void {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload)
@@ -42,7 +65,11 @@ function createMainWindow(): void {
     },
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
-  mainWindow.on('closed', () => (mainWindow = null))
+  mainWindow.on('closed', () => {
+    mainWindow = null
+    // O overlay é outra janela: fechar a principal encerra o app inteiro.
+    app.quit()
+  })
 
   // Links externos abrem no navegador, nunca dentro do app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -79,8 +106,39 @@ function registerIpc(): void {
   ipcMain.handle('draft:stopDemo', () => draft!.stopDemo())
   ipcMain.handle('stats:getPoolReference', () => draft!.poolReference())
 
+  ipcMain.handle('builds:get', () => builds.getBuilds())
+  ipcMain.handle('builds:getSelected', () => builds.getSelected())
+  ipcMain.handle('builds:select', (_e, index: number) => builds.selectPlayer(Number(index)))
+  ipcMain.handle('builds:import', () => builds.importSelected({ itemSet: true }))
+
+  ipcMain.handle('overlay:getState', () => {
+    const s = overlay.getState()
+    return s ? { ...s, compact: overlayWindow.getMode() === 'compact' } : null
+  })
+  ipcMain.handle('overlay:setCompact', (_e, compact: boolean) => overlayWindow.setMode(compact ? 'compact' : 'full'))
+  ipcMain.handle('overlay:cyclePlayer', (_e, delta: number) => overlay.cyclePlayer(Number(delta) < 0 ? -1 : 1))
+  ipcMain.handle('overlay:hide', () => overlayWindow.toggle())
+  ipcMain.on('overlay:interactive', (_e, v: boolean) => overlayWindow.setInteractive(Boolean(v)))
+  ipcMain.on('overlay:editing', (_e, v: boolean) => overlayWindow.setEditing(Boolean(v)))
+  ipcMain.handle('overlay:saveNote', (_e, text: string) => {
+    const s = overlay.getState()
+    if (s?.myChampionKey && s.enemyKey) return store.setNote(`${s.myChampionKey}:${s.enemyKey}`, String(text))
+  })
+
   ipcMain.handle('data:getStatus', () => dataDragon.getStatus())
   ipcMain.handle('data:getChampions', () => dataDragon.getChampions())
+  ipcMain.handle('data:getStatic', async () => {
+    const sd = await dataDragon.getStatic()
+    if (!sd) return null
+    // Habilidades do campeão em foco (Draft) e do seu campeão na partida.
+    const keys = new Set([builds.getBuilds()?.championKey, overlay.getState()?.myChampionKey].filter(Boolean) as string[])
+    const champs = dataDragon.getChampions()
+    for (const key of keys) {
+      const c = champs.find((x) => x.key === key)
+      if (c) sd.abilities[key] = await dataDragon.abilities(c.id)
+    }
+    return sd
+  })
   ipcMain.handle('data:refresh', async () => {
     matchupStats.clearMemory()
     const s = await dataDragon.sync(true)
@@ -111,18 +169,54 @@ app.whenReady().then(() => {
     () => store.settings.statsTier,
     () => store.settings.dataCacheTtlHours,
   )
-  draft = new DraftService(
-    matchupStats,
-    () => dataDragon.getChampions(),
-    () => store.get().pool,
-    (s) => send('draft:state', s),
-  )
-  store.onChange(() => draft?.refresh())
   lcu = new LcuClient(
     () => store.settings,
     (s) => send('lcu:status', s),
     (session) => draft?.setSession(session),
   )
+  builds = new BuildService(
+    new OtpBuilds(join(userData, 'builds'), (url) => net.fetch(url)),
+    lcu,
+    () => dataDragon.getChampions(),
+    () => store.settings,
+    (b) => send('builds:state', b),
+  )
+  draft = new DraftService(
+    matchupStats,
+    () => dataDragon.getChampions(),
+    () => store.get().pool,
+    (s) => {
+      send('draft:state', s)
+      builds.onDraft(s)
+    },
+  )
+  overlayWindow = new OverlayWindow(
+    () => store.settings.overlayShortcut,
+    () => store.settings.overlayCompactFixed,
+    () => sendOverlay(overlay.getState()),
+  )
+  overlay = new OverlayService(
+    new LiveClientApi(),
+    matchupStats,
+    builds,
+    () => dataDragon.getChampions(),
+    () => dataDragon.getStatic(),
+    () => store.get().matchupNotes,
+    (s) => sendOverlay(s),
+    (inGame) => {
+      overlayWindow.setInGame(inGame)
+      send('game:inGame', inGame)
+    },
+  )
+  lastShortcut = store.settings.overlayShortcut
+  store.onChange(() => {
+    draft?.refresh()
+    void overlay.refresh()
+    if (store.settings.overlayShortcut !== lastShortcut) {
+      lastShortcut = store.settings.overlayShortcut
+      overlayWindow.updateShortcut()
+    }
+  })
 
   protocol.handle('dd', async (req) => {
     const url = new URL(req.url)
@@ -135,11 +229,17 @@ app.whenReady().then(() => {
   registerIpc()
   createMainWindow()
   lcu.start()
+  overlay.start()
   void dataDragon.sync()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
   })
+})
+
+app.on('will-quit', () => {
+  overlay?.stop()
+  overlayWindow?.destroy()
 })
 
 app.on('window-all-closed', () => {

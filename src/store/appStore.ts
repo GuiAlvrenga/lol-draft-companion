@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  ChampionBuilds,
   ChampionSummary,
   DataStatus,
   DraftState,
@@ -8,6 +9,7 @@ import type {
   PersonalStats,
   PoolEntry,
   Settings,
+  StaticData,
   StoreData,
   Tier,
 } from '../../shared/types'
@@ -25,6 +27,10 @@ interface AppState {
   personal: PersonalStats
   draft: DraftState | null
   poolRef: Record<string, { lane: Lane; wr: number; games: number }>
+  builds: ChampionBuilds | null
+  selectedPlayer: number
+  staticData: StaticData | null
+  inGame: boolean
 
   init(): Promise<void>
   setScreen(s: Screen): void
@@ -36,6 +42,8 @@ interface AppState {
   loadPersonalStats(): Promise<void>
   loadPoolRef(): Promise<void>
   setNote(key: string, text: string): Promise<void>
+  selectPlayer(index: number): Promise<void>
+  loadStatic(): Promise<void>
 }
 
 const api = () => window.companion
@@ -55,6 +63,10 @@ export const useApp = create<AppState>((set, get) => ({
   personal: {},
   draft: null,
   poolRef: {},
+  builds: null,
+  selectedPlayer: 0,
+  staticData: null,
+  inGame: false,
 
   async init() {
     const [data, lcu, dataStatus, champions, draft] = await Promise.all([
@@ -76,6 +88,16 @@ export const useApp = create<AppState>((set, get) => ({
     })
     void get().loadPoolRef()
 
+    // Builds dos Monos do campeão em foco.
+    const syncBuilds = async (b: ChampionBuilds | null) => {
+      const prevKey = get().builds?.championKey
+      set({ builds: b, selectedPlayer: await api().draft.getSelectedPlayer() })
+      if (b && b.championKey !== prevKey) void get().loadStatic()
+    }
+    void api().draft.getBuilds().then(syncBuilds)
+    api().draft.onBuilds((b) => void syncBuilds(b))
+    void get().loadStatic()
+
     api().lcu.onStatus((s) => {
       const wasConnected = get().lcu?.connected
       set({ lcu: s })
@@ -90,6 +112,7 @@ export const useApp = create<AppState>((set, get) => ({
         const list = await api().data.getChampions()
         set({ champions: list, championsByKey: indexChampions(list) })
         void get().loadPoolRef()
+        void get().loadStatic()
       }
     })
     if (lcu.connected) void get().loadPersonalStats()
@@ -143,6 +166,21 @@ export const useApp = create<AppState>((set, get) => ({
     else delete matchupNotes[key]
     set({ data: { ...data, matchupNotes } })
     await api().store.setNote(key, text)
+  },
+
+  async selectPlayer(index) {
+    set({ selectedPlayer: index })
+    await api().draft.selectPlayer(index)
+    set({ selectedPlayer: await api().draft.getSelectedPlayer() })
+  },
+
+  async loadStatic() {
+    try {
+      const sd = await api().data.getStatic()
+      if (sd) set({ staticData: sd })
+    } catch {
+      // ainda sem dados do patch
+    }
   },
 
   async loadPoolRef() {

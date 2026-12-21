@@ -54,3 +54,14 @@ textarea {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Overlay in-game: janela transparente, só o painel tem fundo (vidro). */
+html.overlay,
+html.overlay body {
+  background: transparent;
+  overflow: hidden;
+}
+.glass {
+  background: rgba(18, 20, 23, 0.9);
+  backdrop-filter: blur(12px);
+}

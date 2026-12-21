@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, NotebookPen, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CompXray, DraftSlot, DraftState, MatchupInfo, Recommendation } from '../../shared/types'
+import { BuildPanel } from '../components/BuildPanel'
 import { Badge, ChampionIcon } from '../components/ui'
 import { grade, laneLabel, laneLong, pct, signed, verdictLabel, verdictTone } from '../lib/format'
 import { useApp } from '../store/appStore'
@@ -404,16 +405,13 @@ function MatchupDetails({ draft }: { draft: DraftState }) {
         {draft.loadingStats && <Loader2 size={14} className="animate-spin text-muted" />}
       </header>
 
+      <BuildPanel enemyName={enemy?.name ?? null} />
+
       <TeamMatchups matchups={draft.matchups} />
 
       <div className="grid grid-cols-2 gap-4">
         <XrayCard ally={draft.xray.ally} enemy={draft.xray.enemy} />
         <NoteCard allyKey={focus?.allyKey ?? null} enemyKey={focus?.enemyKey ?? null} />
-      </div>
-
-      <div className="rounded-xl border border-dashed border-border p-4 text-[12.5px] text-muted">
-        <div className="mb-1 font-semibold uppercase tracking-[0.12em] text-[11px]">Top Players, Runas, Build e Ordem de Skills</div>
-        Chegam na Fase 3: seletor de Top 1/2/3 Monos desta matchup, runas e feitiços, build e o botão de importar tudo no cliente.
       </div>
     </section>
   )
@@ -544,7 +542,7 @@ function NoteCard({ allyKey, enemyKey }: { allyKey: string | null; enemyKey: str
             placeholder={`Dicas para ${champs[allyKey!]?.name} vs ${champs[enemyKey!]?.name}…`}
             className="min-h-[110px] flex-1 resize-none rounded-md border border-border bg-base/50 p-2.5 text-[12.5px] leading-relaxed outline-none focus:border-gold/50"
           />
-          <span className="mt-1.5 text-[11px] text-muted">Salva ao sair do campo. Também aparece no overlay (Fase 4).</span>
+          <span className="mt-1.5 text-[11px] text-muted">Salva ao sair do campo. Também aparece (e dá para editar) no overlay da partida.</span>
         </>
       )}
     </div>

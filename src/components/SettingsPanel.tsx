@@ -4,7 +4,7 @@ import { formatBytes, timeAgo } from '../lib/dd'
 import { toAccelerator } from '../lib/accelerator'
 import { useApp } from '../store/appStore'
 import { STATS_TIERS, type StatsTier } from '../../shared/types'
-import { Badge, SectionTitle, Toggle } from './ui'
+import { SectionTitle, Toggle } from './ui'
 
 export function SettingsPanel() {
   const { data, updateSettings, dataStatus, refreshData, lcu } = useApp()
@@ -46,10 +46,10 @@ export function SettingsPanel() {
               {recording ? 'Pressione…' : settings.overlayShortcut.replace(/\+/g, ' + ')}
             </button>
           </Row>
-          <Row label="Modo Compacto fixo" hint="Abre sempre na faixa mínima (item + skill)">
+          <Row label="Modo Compacto fixo" hint="Faixa mínima (item + skill) sempre visível na partida">
             <Toggle label="Modo Compacto fixo" checked={settings.overlayCompactFixed} onChange={(v) => updateSettings({ overlayCompactFixed: v })} />
           </Row>
-          <p className="mt-1 text-[11.5px] text-muted/80">O overlay em si chega na Fase 4; o atalho já fica salvo.</p>
+          <p className="mt-1 text-[11.5px] text-muted/80">Deixe o LoL em Modo Janela Sem Bordas para o overlay aparecer por cima do jogo.</p>
         </section>
 
         <section>
@@ -75,10 +75,10 @@ export function SettingsPanel() {
               </select>
             </Row>
           )}
-          <Row label="Auto-importar Runas" hint={<Badge>Fase 3</Badge>}>
+          <Row label="Auto-importar Runas">
             <Toggle label="Auto-importar Runas" checked={settings.autoImportRunes} onChange={(v) => updateSettings({ autoImportRunes: v })} />
           </Row>
-          <Row label="Item Set na Loja" hint={<Badge>Fase 3</Badge>}>
+          <Row label="Item Set na Loja">
             <Toggle label="Item Set na Loja" checked={settings.itemSetInShop} onChange={(v) => updateSettings({ itemSetInShop: v })} />
           </Row>
         </section>

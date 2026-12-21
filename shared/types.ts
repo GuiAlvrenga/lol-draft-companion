@@ -253,6 +253,127 @@ export interface DraftState {
   updatedAt: number
 }
 
+// ---------------------------------------------------------------------------
+// Builds dos Top Monos (Fase 3)
+
+export interface RunePage {
+  primaryStyleId: number
+  subStyleId: number
+  /** Keystone + 3 da árvore primária, 2 da secundária e 3 fragmentos (ordem do cliente). */
+  selectedPerkIds: number[]
+}
+
+export interface OtpBuild {
+  games: number
+  winRate: number | null
+  runes: RunePage | null
+  spells: [number, number] | null
+  startItems: number[]
+  boots: number | null
+  coreItems: number[]
+  /** Itens situacionais que o player usa, do mais para o menos usado. */
+  situational: number[]
+  /** Prioridade de maximização, ex.: ["W", "Q", "E"]. */
+  skillPriority: string[]
+  /** Skill upada em cada nível (1 a 18): "Q" | "W" | "E" | "R". */
+  skillOrder: string[]
+}
+
+export interface OtpPlayer {
+  id: string
+  name: string
+  tag: string
+  /** Nome conhecido (pro/streamer), quando houver. */
+  alias: string | null
+  region: string
+  tier: string
+  lp: number
+  games: number
+  winRate: number
+  /** Posição no ranking de OTPs da região. */
+  rank: number
+  build: OtpBuild | null
+}
+
+export interface ChampionBuilds {
+  championKey: string
+  lane: Lane | null
+  players: OtpPlayer[]
+  loading: boolean
+  error: string | null
+}
+
+export interface ImportResult {
+  ok: boolean
+  /** O que foi aplicado (ex.: ["Runas", "Feitiços", "Item Set"]). */
+  applied: string[]
+  message: string
+}
+
+/** Dados estáticos do patch que a interface precisa para nomes e ícones. */
+export interface StaticData {
+  version: string
+  items: Record<string, { name: string; gold: number; image: string; tags: string[] }>
+  spells: Record<string, { name: string; image: string }>
+  runes: Record<string, { name: string; icon: string }>
+  /** Habilidades por campeão (Q, W, E, R): nome e imagem. */
+  abilities: Record<string, { key: string; name: string; image: string }[]>
+}
+
+// ---------------------------------------------------------------------------
+// Overlay in-game (Fase 4)
+
+export type ThreatProfile = 'AD Burst' | 'AP Burst' | 'DPS/Crítico' | 'Tanque/Armadura' | 'Tanque/MR' | 'Cura Alta' | 'Bruiser'
+
+export interface ThreatInfo {
+  championKey: string
+  name: string
+  lane: Lane | null
+  kills: number
+  deaths: number
+  assists: number
+  level: number
+  /** Diferença estimada de ouro em relação à média da partida. */
+  goldDiff: number
+  profile: ThreatProfile
+  /** Itens completos (não componentes) no inventário. */
+  items: number[]
+}
+
+export interface SituationalPick {
+  itemId: number
+  reason: string
+}
+
+export interface OverlayState {
+  inGame: boolean
+  gameTime: number
+  myChampionKey: string | null
+  myLane: Lane | null
+  enemyKey: string | null
+  verdict: MatchupVerdict
+  matchupWr: number | null
+  players: { id: string; label: string }[]
+  playerIndex: number
+  build: OtpBuild | null
+  /** Itens que você já tem. */
+  owned: number[]
+  currentGold: number
+  /** Próximo item da build e quanto falta. */
+  nextItem: { id: number; missing: number } | null
+  level: number
+  /** Níveis atuais de Q, W, E, R. */
+  abilityLevels: Record<string, number>
+  nextSkill: string | null
+  powerSpike: string | null
+  /** Ouro estimado seu vs do oponente de lane (para a barra). */
+  laneGold: { me: number; enemy: number } | null
+  threats: ThreatInfo[]
+  situational: SituationalPick[]
+  note: string
+  compact: boolean
+}
+
 export interface CompanionApi {
   window: {
     minimize(): void
@@ -277,6 +398,23 @@ export interface CompanionApi {
     setEnemyLane(cellId: number, lane: Lane | null): Promise<void>
     startDemo(): Promise<void>
     stopDemo(): Promise<void>
+    getBuilds(): Promise<ChampionBuilds | null>
+    onBuilds(cb: (b: ChampionBuilds | null) => void): () => void
+    selectPlayer(index: number): Promise<void>
+    getSelectedPlayer(): Promise<number>
+    importBuild(): Promise<ImportResult>
+  }
+  overlay: {
+    getState(): Promise<OverlayState | null>
+    onState(cb: (s: OverlayState | null) => void): () => void
+    setCompact(compact: boolean): Promise<void>
+    cyclePlayer(delta: number): Promise<void>
+    hide(): Promise<void>
+    /** O mouse entrou/saiu de uma área clicável (o resto da janela deixa o clique passar para o jogo). */
+    setInteractive(interactive: boolean): void
+    /** Pede foco de teclado para editar a nota (e devolve depois). */
+    setEditing(editing: boolean): void
+    saveNote(text: string): Promise<void>
   }
   stats: {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */
@@ -286,6 +424,7 @@ export interface CompanionApi {
     getStatus(): Promise<DataStatus>
     onStatus(cb: (status: DataStatus) => void): () => void
     getChampions(): Promise<ChampionSummary[]>
+    getStatic(): Promise<StaticData | null>
     refresh(): Promise<DataStatus>
   }
 }

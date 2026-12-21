@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import https from 'node:https'
 import { join } from 'node:path'
 import WebSocket from 'ws'
-import type { GameflowPhase, LcuStatus, PersonalStats } from '../../shared/types'
+import type { GameflowPhase, LcuStatus, PersonalStats, RunePage } from '../../shared/types'
 
 /**
  * Cliente da LCU API (League Client Update).
@@ -24,6 +24,13 @@ export interface LcuCredentials {
 type Settings = { autoAccept: boolean; autoAcceptDelayMs: number; leagueInstallPath: string }
 
 const RETRY_MS = 3000
+const RUNE_PAGE_PREFIX = 'DRAFT'
+
+function aggregate(items: number[]): [number, number][] {
+  const m = new Map<number, number>()
+  for (const i of items) m.set(i, (m.get(i) ?? 0) + 1)
+  return [...m.entries()]
+}
 const SR_QUEUES = new Set([400, 420, 430, 440, 490]) // Normal, Solo/Duo, Às cegas, Flex, Rápida
 
 /** Lockfile: "LeagueClient:<pid>:<porta>:<senha>:<protocolo>" */
@@ -87,6 +94,7 @@ export class LcuClient {
   private timer: NodeJS.Timeout | null = null
   private stopped = false
   private accepting = false
+  private region: string | null = null
   private status: LcuStatus = {
     connected: false,
     phase: null,
@@ -254,6 +262,74 @@ export class LcuClient {
         this.accepting = false
       }
     }, autoAcceptDelayMs)
+  }
+
+  // -------------------------------------------------------------------------
+  // Importação de build (Fase 3)
+
+  /**
+   * Cria (ou atualiza) a página de runas "DRAFT: ..." e a deixa ativa.
+   * Se não houver espaço para uma página nova, substitui a página atual editável.
+   */
+  async importRunePage(name: string, page: RunePage): Promise<void> {
+    type Page = { id: number; name: string; isEditable: boolean; isDeletable: boolean; current: boolean }
+    const pages = await this.request<Page[]>('GET', '/lol-perks/v1/pages')
+    const body = { name: name.slice(0, 25), primaryStyleId: page.primaryStyleId, subStyleId: page.subStyleId, selectedPerkIds: page.selectedPerkIds, current: true }
+
+    const ours = pages.find((p) => p.isEditable && p.name.startsWith(RUNE_PAGE_PREFIX))
+    if (ours) {
+      await this.request('DELETE', `/lol-perks/v1/pages/${ours.id}`)
+    } else {
+      const inv = await this.request<{ ownedPageCount: number }>('GET', '/lol-perks/v1/inventory').catch(() => null)
+      const editable = pages.filter((p) => p.isDeletable)
+      if (inv && editable.length >= inv.ownedPageCount) {
+        const victim = editable.find((p) => p.current) ?? editable[0]
+        if (victim) await this.request('DELETE', `/lol-perks/v1/pages/${victim.id}`)
+      }
+    }
+    await this.request('POST', '/lol-perks/v1/pages', body)
+  }
+
+  /** Região da conta (ex.: "BR"), usada para buscar primeiro os Monos do seu servidor. */
+  async getRegion(): Promise<string | null> {
+    if (this.region) return this.region
+    const r = await this.request<{ region?: string }>('GET', '/riotclient/region-locale').catch(() => null)
+    this.region = r?.region ?? null
+    return this.region
+  }
+
+  get connected(): boolean {
+    return this.status.connected
+  }
+
+  /** Troca os feitiços na Seleção de Campeões. */
+  async setSpells(spell1Id: number, spell2Id: number): Promise<void> {
+    await this.request('PATCH', '/lol-champ-select/v1/session/my-selection', { spell1Id, spell2Id })
+  }
+
+  /** Grava um Item Set na loja do jogo para o campeão (substitui o anterior criado pelo app). */
+  async writeItemSet(championKey: string, title: string, blocks: { type: string; items: number[] }[]): Promise<void> {
+    const me = await this.request<{ summonerId: number }>('GET', '/lol-summoner/v1/current-summoner')
+    const path = `/lol-item-sets/v1/item-sets/${me.summonerId}/sets`
+    const current = await this.request<{ accountId?: number; itemSets: Record<string, unknown>[]; timestamp?: number }>('GET', path)
+    const uid = `draft-companion-${championKey}`
+    const set = {
+      uid,
+      title: title.slice(0, 60),
+      associatedChampions: [Number(championKey)],
+      associatedMaps: [11],
+      blocks: blocks
+        .filter((b) => b.items.length)
+        .map((b) => ({ type: b.type, items: aggregate(b.items).map(([id, count]) => ({ id: String(id), count })) })),
+      map: 'any',
+      mode: 'any',
+      preferredItemSlots: [],
+      sortrank: 0,
+      startedFrom: 'blank',
+      type: 'custom',
+    }
+    const itemSets = [...(current.itemSets ?? []).filter((s) => s.uid !== uid), set]
+    await this.request('PUT', path, { ...current, itemSets, timestamp: Date.now() })
   }
 
   /** Vitórias/derrotas por campeão nas últimas ~100 partidas de Summoner's Rift. */
