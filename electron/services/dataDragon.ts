@@ -1,0 +1,227 @@
+import { mkdir, readFile, readdir, rm, stat, writeFile, rename } from 'node:fs/promises'
+import { dirname, join, normalize, sep } from 'node:path'
+import type { ChampionSummary, DataStatus } from '../../shared/types'
+
+/**
+ * Download e cache local do Riot Data Dragon, por patch.
+ *
+ * Estrutura em disco (userData/ddragon):
+ *   meta.json                       -> { version, lastSync }
+ *   <versão>/data/<arquivo>.json    -> champion, item, runesReforged, summoner
+ *   cdn/<caminho>                   -> imagens servidas pelo protocolo dd://
+ */
+
+const BASE = 'https://ddragon.leagueoflegends.com'
+const LANGUAGE = 'pt_BR'
+const DATA_FILES = ['champion', 'item', 'runesReforged', 'summoner'] as const
+type DataFile = (typeof DATA_FILES)[number]
+
+type Fetcher = (url: string) => Promise<Response>
+
+interface Meta {
+  version: string
+  lastSync: number
+}
+
+export class DataDragon {
+  private readonly root: string
+  private status: DataStatus = {
+    version: null,
+    language: LANGUAGE,
+    lastSync: null,
+    syncing: false,
+    error: null,
+    championCount: 0,
+    itemCount: 0,
+    cacheBytes: 0,
+  }
+  private champions: ChampionSummary[] = []
+  private syncing: Promise<DataStatus> | null = null
+
+  constructor(
+    userDataDir: string,
+    private readonly fetcher: Fetcher,
+    private readonly getTtlHours: () => number,
+    private readonly onStatus: (s: DataStatus) => void = () => {},
+  ) {
+    this.root = join(userDataDir, 'ddragon')
+  }
+
+  getStatus(): DataStatus {
+    return this.status
+  }
+
+  getChampions(): ChampionSummary[] {
+    return this.champions
+  }
+
+  private setStatus(patch: Partial<DataStatus>): void {
+    this.status = { ...this.status, ...patch }
+    this.onStatus(this.status)
+  }
+
+  /** Carrega do cache e só baixa de novo se o TTL venceu (ou se `force`). */
+  sync(force = false): Promise<DataStatus> {
+    this.syncing ??= this.doSync(force).finally(() => {
+      this.syncing = null
+    })
+    return this.syncing
+  }
+
+  private async doSync(force: boolean): Promise<DataStatus> {
+    this.setStatus({ syncing: true, error: null })
+    const meta = await this.readMeta()
+
+    try {
+      if (meta && (await this.hasAllFiles(meta.version))) {
+        await this.loadFromDisk(meta)
+        const fresh = Date.now() - meta.lastSync < this.getTtlHours() * 3_600_000
+        if (fresh && !force) return this.finish()
+      }
+
+      const versions = (await this.fetchJson(`${BASE}/api/versions.json`)) as string[]
+      const latest = versions[0]
+      if (!latest) throw new Error('Lista de versões vazia')
+
+      if (!meta || meta.version !== latest || !(await this.hasAllFiles(latest))) {
+        await this.downloadVersion(latest)
+      }
+      const newMeta = { version: latest, lastSync: Date.now() }
+      await this.writeJson(join(this.root, 'meta.json'), newMeta)
+      await this.loadFromDisk(newMeta)
+      await this.pruneOldVersions(latest)
+      return this.finish()
+    } catch (e) {
+      // Sem internet ou Data Dragon fora do ar: segue com o cache que houver.
+      const msg = this.champions.length
+        ? `Sem atualização (usando cache): ${(e as Error).message}`
+        : `Falha ao baixar dados do patch: ${(e as Error).message}`
+      return this.finish(msg)
+    }
+  }
+
+  private async finish(error: string | null = null): Promise<DataStatus> {
+    this.setStatus({ syncing: false, error, cacheBytes: await dirSize(this.root) })
+    return this.status
+  }
+
+  private async downloadVersion(version: string): Promise<void> {
+    const dir = join(this.root, version, 'data')
+    await mkdir(dir, { recursive: true })
+    await Promise.all(
+      DATA_FILES.map(async (f) => {
+        const json = await this.fetchJson(`${BASE}/cdn/${version}/data/${LANGUAGE}/${f}.json`)
+        await this.writeJson(join(dir, `${f}.json`), json)
+      }),
+    )
+  }
+
+  private async loadFromDisk(meta: Meta): Promise<void> {
+    const champ = (await this.readData(meta.version, 'champion')) as {
+      data: Record<string, { id: string; key: string; name: string; title: string; tags: string[]; image: { full: string }; info: ChampionSummary['info'] }>
+    }
+    const items = (await this.readData(meta.version, 'item')) as { data: Record<string, unknown> }
+    this.champions = Object.values(champ.data)
+      .map((c) => ({ id: c.id, key: c.key, name: c.name, title: c.title, tags: c.tags, image: c.image.full, info: c.info }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+    this.setStatus({
+      version: meta.version,
+      lastSync: meta.lastSync,
+      championCount: this.champions.length,
+      itemCount: Object.keys(items.data).length,
+    })
+  }
+
+  /** Lê um arquivo de dados do patch atual (usado pelos motores das próximas fases). */
+  async readData(version: string, file: DataFile): Promise<unknown> {
+    return JSON.parse(await readFile(join(this.root, version, 'data', `${file}.json`), 'utf8'))
+  }
+
+  private async hasAllFiles(version: string): Promise<boolean> {
+    try {
+      await Promise.all(DATA_FILES.map((f) => stat(join(this.root, version, 'data', `${f}.json`))))
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private async readMeta(): Promise<Meta | null> {
+    try {
+      const m = JSON.parse(await readFile(join(this.root, 'meta.json'), 'utf8')) as Meta
+      return typeof m.version === 'string' ? m : null
+    } catch {
+      return null
+    }
+  }
+
+  private async pruneOldVersions(keep: string): Promise<void> {
+    const entries = await readdir(this.root, { withFileTypes: true }).catch(() => [])
+    for (const e of entries) {
+      if (e.isDirectory() && /^\d+\.\d+\.\d+$/.test(e.name) && e.name !== keep) {
+        await rm(join(this.root, e.name), { recursive: true, force: true })
+      }
+    }
+  }
+
+  private async fetchJson(url: string): Promise<unknown> {
+    const res = await this.fetcher(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status} em ${url}`)
+    return res.json()
+  }
+
+  private async writeJson(file: string, data: unknown): Promise<void> {
+    await mkdir(dirname(file), { recursive: true })
+    const tmp = `${file}.tmp`
+    await writeFile(tmp, JSON.stringify(data), 'utf8')
+    await rename(tmp, file)
+  }
+
+  /**
+   * Serve uma imagem do CDN com cache em disco. `cdnPath` é o caminho depois de /cdn/,
+   * ex.: "15.1.1/img/champion/Azir.png" ou "img/perk-images/Styles/Domination/...".
+   */
+  async getImage(cdnPath: string): Promise<{ body: Buffer; type: string } | null> {
+    const safe = sanitizeCdnPath(cdnPath)
+    if (!safe) return null
+    const file = join(this.root, 'cdn', ...safe.split('/'))
+    try {
+      return { body: await readFile(file), type: mimeFor(file) }
+    } catch {
+      // ainda não está no cache
+    }
+    const res = await this.fetcher(`${BASE}/cdn/${safe}`)
+    if (!res.ok) return null
+    const body = Buffer.from(await res.arrayBuffer())
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, body)
+    return { body, type: mimeFor(file) }
+  }
+}
+
+/** Só aceita caminhos simples de imagem, sem "..", para não sair da pasta de cache. */
+export function sanitizeCdnPath(p: string): string | null {
+  const decoded = decodeURIComponent(p).replace(/^\/+/, '')
+  if (!/^[A-Za-z0-9._\-/ ]+\.(png|jpg|jpeg|webp)$/i.test(decoded)) return null
+  if (decoded.split('/').some((seg) => seg === '..' || seg === '.' || seg === '')) return null
+  const n = normalize(decoded)
+  if (n.startsWith('..') || n.includes(`..${sep}`)) return null
+  return decoded
+}
+
+function mimeFor(file: string): string {
+  if (file.endsWith('.jpg') || file.endsWith('.jpeg')) return 'image/jpeg'
+  if (file.endsWith('.webp')) return 'image/webp'
+  return 'image/png'
+}
+
+async function dirSize(dir: string): Promise<number> {
+  let total = 0
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  for (const e of entries) {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) total += await dirSize(p)
+    else total += (await stat(p).catch(() => ({ size: 0 }))).size
+  }
+  return total
+}

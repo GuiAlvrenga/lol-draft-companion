@@ -1,0 +1,315 @@
+import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import https from 'node:https'
+import { join } from 'node:path'
+import WebSocket from 'ws'
+import type { GameflowPhase, LcuStatus, PersonalStats } from '../../shared/types'
+
+/**
+ * Cliente da LCU API (League Client Update).
+ *
+ * Descobre porta e senha do cliente pelo processo LeagueClientUx (linha de comando)
+ * ou, se não achar, pelo arquivo `lockfile` na pasta de instalação. Depois abre o
+ * WebSocket WAMP para receber eventos (fase do jogo, ready-check) em tempo real.
+ *
+ * Só conversa com o cliente em 127.0.0.1. Nada aqui toca no processo do jogo.
+ */
+
+export interface LcuCredentials {
+  port: number
+  password: string
+  protocol: string
+}
+
+type Settings = { autoAccept: boolean; autoAcceptDelayMs: number; leagueInstallPath: string }
+
+const RETRY_MS = 3000
+const SR_QUEUES = new Set([400, 420, 430, 440, 490]) // Normal, Solo/Duo, Às cegas, Flex, Rápida
+
+/** Lockfile: "LeagueClient:<pid>:<porta>:<senha>:<protocolo>" */
+export function parseLockfile(content: string): LcuCredentials | null {
+  const parts = content.trim().split(':')
+  if (parts.length < 5) return null
+  const port = Number(parts[2])
+  if (!Number.isInteger(port) || port <= 0) return null
+  return { port, password: parts[3], protocol: parts[4] }
+}
+
+/** Extrai porta, token e pasta de instalação da linha de comando do LeagueClientUx. */
+export function parseCommandLine(cmd: string): (LcuCredentials & { installDir: string | null }) | null {
+  const port = /--app-port=(\d+)/.exec(cmd)?.[1]
+  const token = /--remoting-auth-token=([\w-]+)/.exec(cmd)?.[1]
+  if (!port || !token) return null
+  const dir = /--install-directory=(.+?)(?:"|\s--|$)/.exec(cmd)?.[1]?.trim() ?? null
+  return { port: Number(port), password: token, protocol: 'https', installDir: dir }
+}
+
+function findClientCommandLine(): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (process.platform === 'win32') {
+      execFile(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "Get-CimInstance Win32_Process -Filter \"name='LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine",
+        ],
+        { windowsHide: true, timeout: 8000 },
+        (err, stdout) => resolve(err ? null : stdout.trim() || null),
+      )
+    } else if (process.platform === 'darwin') {
+      execFile('ps', ['-A', '-o', 'args'], { timeout: 5000 }, (err, stdout) => {
+        if (err) return resolve(null)
+        resolve(stdout.split('\n').find((l) => l.includes('LeagueClientUx') && l.includes('--app-port')) ?? null)
+      })
+    } else {
+      resolve(null)
+    }
+  })
+}
+
+export async function discoverCredentials(installPath: string): Promise<LcuCredentials | null> {
+  const cmd = await findClientCommandLine()
+  const fromCmd = cmd ? parseCommandLine(cmd) : null
+  if (fromCmd) return fromCmd
+
+  try {
+    return parseLockfile(await readFile(join(installPath, 'lockfile'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+export class LcuClient {
+  private creds: LcuCredentials | null = null
+  private ws: WebSocket | null = null
+  private timer: NodeJS.Timeout | null = null
+  private stopped = false
+  private accepting = false
+  private status: LcuStatus = {
+    connected: false,
+    phase: null,
+    summoner: null,
+    region: null,
+    latencyMs: null,
+    lastAutoAcceptAt: null,
+    error: null,
+  }
+  // O certificado da LCU é autoassinado pela Riot e só é usado em 127.0.0.1.
+  private readonly agent = new https.Agent({ rejectUnauthorized: false, keepAlive: true })
+
+  constructor(
+    private readonly getSettings: () => Settings,
+    private readonly onStatus: (s: LcuStatus) => void,
+  ) {}
+
+  start(): void {
+    this.stopped = false
+    void this.tryConnect()
+  }
+
+  stop(): void {
+    this.stopped = true
+    if (this.timer) clearTimeout(this.timer)
+    this.ws?.close()
+    this.ws = null
+  }
+
+  getStatus(): LcuStatus {
+    return this.status
+  }
+
+  private setStatus(patch: Partial<LcuStatus>): void {
+    this.status = { ...this.status, ...patch }
+    this.onStatus(this.status)
+  }
+
+  private scheduleRetry(): void {
+    if (this.stopped) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.tryConnect(), RETRY_MS)
+  }
+
+  private async tryConnect(): Promise<void> {
+    if (this.stopped || this.ws) return
+    const creds = await discoverCredentials(this.getSettings().leagueInstallPath)
+    if (!creds) {
+      if (this.status.connected || this.status.error) this.setStatus({ connected: false, phase: null, error: null })
+      return this.scheduleRetry()
+    }
+    this.creds = creds
+
+    try {
+      // Confirma que a API responde antes de declarar conectado.
+      await this.request('GET', '/riotclient/region-locale')
+    } catch {
+      return this.scheduleRetry()
+    }
+    this.openSocket(creds)
+  }
+
+  private openSocket(creds: LcuCredentials): void {
+    const auth = Buffer.from(`riot:${creds.password}`).toString('base64')
+    const ws = new WebSocket(`wss://127.0.0.1:${creds.port}/`, 'wamp', {
+      headers: { Authorization: `Basic ${auth}` },
+      rejectUnauthorized: false,
+    })
+    this.ws = ws
+
+    ws.on('open', () => {
+      // 5 = SUBSCRIBE no protocolo WAMP 1 usado pela LCU.
+      ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase']))
+      ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-matchmaking_v1_ready-check']))
+      ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-summoner_v1_current-summoner']))
+      this.setStatus({ connected: true, error: null })
+      void this.refreshInitialState()
+    })
+
+    ws.on('message', (raw) => {
+      let msg: unknown
+      try {
+        msg = JSON.parse(raw.toString())
+      } catch {
+        return
+      }
+      // 8 = EVENT: [8, nomeDoEvento, { uri, eventType, data }]
+      if (!Array.isArray(msg) || msg[0] !== 8 || !msg[2]) return
+      const { uri, data, eventType } = msg[2] as { uri: string; data: unknown; eventType: string }
+      this.handleEvent(uri, eventType, data)
+    })
+
+    const onDown = () => {
+      if (this.ws !== ws) return
+      this.ws = null
+      this.creds = null
+      this.setStatus({ connected: false, phase: null, summoner: null, latencyMs: null })
+      this.scheduleRetry()
+    }
+    ws.on('close', onDown)
+    ws.on('error', onDown)
+  }
+
+  private async refreshInitialState(): Promise<void> {
+    try {
+      const [phase, summoner, region] = await Promise.all([
+        this.request<GameflowPhase>('GET', '/lol-gameflow/v1/gameflow-phase'),
+        this.request<{ gameName: string; tagLine: string; profileIconId: number }>('GET', '/lol-summoner/v1/current-summoner').catch(() => null),
+        this.request<{ region: string }>('GET', '/riotclient/region-locale').catch(() => null),
+      ])
+      this.setStatus({
+        phase,
+        summoner: summoner ? { gameName: summoner.gameName, tagLine: summoner.tagLine, profileIconId: summoner.profileIconId } : null,
+        region: region?.region ?? null,
+      })
+      if (phase === 'ReadyCheck') {
+        const rc = await this.request<{ state: string; playerResponse: string }>('GET', '/lol-matchmaking/v1/ready-check').catch(() => null)
+        if (rc) this.maybeAutoAccept(rc)
+      }
+    } catch (e) {
+      this.setStatus({ error: (e as Error).message })
+    }
+  }
+
+  private handleEvent(uri: string, eventType: string, data: unknown): void {
+    if (uri === '/lol-gameflow/v1/gameflow-phase') {
+      this.setStatus({ phase: (data as GameflowPhase) ?? null })
+    } else if (uri === '/lol-matchmaking/v1/ready-check' && eventType !== 'Delete' && data) {
+      this.maybeAutoAccept(data as { state: string; playerResponse: string })
+    } else if (uri === '/lol-summoner/v1/current-summoner' && data) {
+      const s = data as { gameName: string; tagLine: string; profileIconId: number }
+      this.setStatus({ summoner: { gameName: s.gameName, tagLine: s.tagLine, profileIconId: s.profileIconId } })
+    }
+  }
+
+  /** Aceita a fila quando aparece o ready-check e o jogador ainda não respondeu. */
+  private maybeAutoAccept(rc: { state: string; playerResponse: string }): void {
+    const { autoAccept, autoAcceptDelayMs } = this.getSettings()
+    if (!autoAccept || this.accepting) return
+    if (rc.state !== 'InProgress' || rc.playerResponse !== 'None') return
+
+    this.accepting = true
+    setTimeout(async () => {
+      try {
+        // Confere de novo: o jogador pode ter recusado/aceitado manualmente durante o atraso.
+        const now = await this.request<{ state: string; playerResponse: string }>('GET', '/lol-matchmaking/v1/ready-check')
+        if (this.getSettings().autoAccept && now.state === 'InProgress' && now.playerResponse === 'None') {
+          await this.request('POST', '/lol-matchmaking/v1/ready-check/accept')
+          this.setStatus({ lastAutoAcceptAt: Date.now() })
+        }
+      } catch (e) {
+        this.setStatus({ error: `Auto-Accept falhou: ${(e as Error).message}` })
+      } finally {
+        this.accepting = false
+      }
+    }, autoAcceptDelayMs)
+  }
+
+  /** Vitórias/derrotas por campeão nas últimas ~100 partidas de Summoner's Rift. */
+  async getPersonalStats(): Promise<PersonalStats> {
+    if (!this.status.connected) return {}
+    const stats: PersonalStats = {}
+    type Match = { queueId: number; participants: { championId: number; stats: { win: boolean } }[] }
+    for (let beg = 0; beg < 100; beg += 20) {
+      const res = await this.request<{ games: { games: Match[] } }>(
+        'GET',
+        `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=${beg}&endIndex=${beg + 20}`,
+      ).catch(() => null)
+      const games = res?.games?.games ?? []
+      for (const g of games) {
+        const me = g.participants?.[0]
+        if (!me || !SR_QUEUES.has(g.queueId)) continue
+        const key = String(me.championId)
+        const s = (stats[key] ??= { games: 0, wins: 0 })
+        s.games++
+        if (me.stats?.win) s.wins++
+      }
+      if (games.length < 20) break
+    }
+    return stats
+  }
+
+  request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+    const creds = this.creds
+    if (!creds) return Promise.reject(new Error('LoL não conectado'))
+    const payload = body === undefined ? undefined : JSON.stringify(body)
+    const started = Date.now()
+
+    return new Promise<T>((resolve, reject) => {
+      const req = https.request(
+        {
+          host: '127.0.0.1',
+          port: creds.port,
+          path,
+          method,
+          agent: this.agent,
+          timeout: 8000,
+          headers: {
+            Authorization: `Basic ${Buffer.from(`riot:${creds.password}`).toString('base64')}`,
+            Accept: 'application/json',
+            ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = []
+          res.on('data', (c: Buffer) => chunks.push(c))
+          res.on('end', () => {
+            this.status.latencyMs = Date.now() - started
+            const text = Buffer.concat(chunks).toString('utf8')
+            if ((res.statusCode ?? 500) >= 400) return reject(new Error(`LCU ${res.statusCode} em ${path}`))
+            if (!text) return resolve(undefined as T)
+            try {
+              resolve(JSON.parse(text) as T)
+            } catch {
+              resolve(text as T)
+            }
+          })
+        },
+      )
+      req.on('timeout', () => req.destroy(new Error('Tempo esgotado falando com o cliente do LoL')))
+      req.on('error', reject)
+      if (payload) req.write(payload)
+      req.end()
+    })
+  }
+}

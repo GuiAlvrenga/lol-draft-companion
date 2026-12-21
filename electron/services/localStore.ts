@@ -1,0 +1,106 @@
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DEFAULT_SETTINGS, type PoolEntry, type Settings, type StoreData } from '../../shared/types'
+
+/**
+ * Persistência local simples em JSON (userData/store.json).
+ * Gravação atômica: escreve num arquivo temporário e renomeia.
+ */
+export class LocalStore {
+  private data: StoreData
+  private readonly file: string
+  private listeners = new Set<(data: StoreData) => void>()
+
+  constructor(userDataDir: string) {
+    this.file = join(userDataDir, 'store.json')
+    this.data = this.load()
+  }
+
+  private load(): StoreData {
+    try {
+      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<StoreData>
+      return normalize(raw)
+    } catch {
+      return normalize({})
+    }
+  }
+
+  private save(): void {
+    mkdirSync(dirname(this.file), { recursive: true })
+    const tmp = `${this.file}.tmp`
+    writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
+    renameSync(tmp, this.file)
+    for (const l of this.listeners) l(this.data)
+  }
+
+  onChange(cb: (data: StoreData) => void): () => void {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
+  }
+
+  get(): StoreData {
+    return this.data
+  }
+
+  get settings(): Settings {
+    return this.data.settings
+  }
+
+  setPool(pool: PoolEntry[]): void {
+    this.data = { ...this.data, pool: normalize({ pool }).pool }
+    this.save()
+  }
+
+  setSettings(patch: Partial<Settings>): Settings {
+    this.data = { ...this.data, settings: normalize({ settings: { ...this.data.settings, ...patch } }).settings }
+    this.save()
+    return this.data.settings
+  }
+
+  setNote(key: string, text: string): void {
+    const notes = { ...this.data.matchupNotes }
+    if (text.trim()) notes[key] = text
+    else delete notes[key]
+    this.data = { ...this.data, matchupNotes: notes }
+    this.save()
+  }
+}
+
+/** Garante formato válido mesmo com arquivo antigo/corrompido ou dados vindos da interface. */
+export function normalize(raw: Partial<StoreData>): StoreData {
+  const s = { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) }
+  const settings: Settings = {
+    overlayShortcut: typeof s.overlayShortcut === 'string' && s.overlayShortcut ? s.overlayShortcut : DEFAULT_SETTINGS.overlayShortcut,
+    overlayCompactFixed: Boolean(s.overlayCompactFixed),
+    autoAccept: Boolean(s.autoAccept),
+    autoAcceptDelayMs: clamp(Number(s.autoAcceptDelayMs) || 0, 0, 10_000),
+    autoImportRunes: Boolean(s.autoImportRunes),
+    itemSetInShop: Boolean(s.itemSetInShop),
+    dataCacheTtlHours: clamp(Number(s.dataCacheTtlHours) || DEFAULT_SETTINGS.dataCacheTtlHours, 1, 24 * 30),
+    leagueInstallPath: typeof s.leagueInstallPath === 'string' ? s.leagueInstallPath : DEFAULT_SETTINGS.leagueInstallPath,
+  }
+
+  const seen = new Set<string>()
+  const pool: PoolEntry[] = []
+  for (const e of Array.isArray(raw.pool) ? raw.pool : []) {
+    if (!e || typeof e.championKey !== 'string' || seen.has(e.championKey)) continue
+    seen.add(e.championKey)
+    pool.push({
+      championKey: e.championKey,
+      tier: e.tier === 2 || e.tier === 3 ? e.tier : 1,
+      lanes: Array.isArray(e.lanes) ? e.lanes.filter((l) => typeof l === 'string') : [],
+      tags: Array.isArray(e.tags) ? e.tags.filter((t) => typeof t === 'string').slice(0, 6) : [],
+      conditions: Array.isArray(e.conditions) ? e.conditions.filter((c) => typeof c === 'string') : [],
+      addedAt: Number(e.addedAt) || Date.now(),
+    })
+  }
+
+  const matchupNotes: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw.matchupNotes ?? {})) if (typeof v === 'string') matchupNotes[k] = v
+
+  return { version: 1, pool, settings, matchupNotes }
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n))
+}
