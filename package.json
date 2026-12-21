@@ -12,7 +12,9 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "dist": "electron-vite build && electron-builder --win"
+    "dist": "electron-vite build && electron-builder --win",
+    "predev": "node node_modules/electron/install.js",
+    "prepreview": "node node_modules/electron/install.js"
   },
   "build": {
     "appId": "local.gui.lol-draft-companion",

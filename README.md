@@ -37,6 +37,10 @@ npm install
 npm run dev        # abre o app em modo desenvolvimento
 ```
 
+Se aparecer `Error: Electron uninstall`, rode `node node_modules\electron\install.js` (o `npm run dev` já faz isso sozinho a partir de agora).
+
+Dica: não coloque a pasta dentro do OneDrive; a sincronização atrapalha o `npm install`.
+
 Para gerar o instalador e a versão portátil em `release/`:
 
 ```bash
