@@ -13,6 +13,7 @@ export interface LivePlayer {
   championName: string
   rawChampionName: string
   riotId?: string
+  riotIdGameName?: string
   summonerName?: string
   team: 'ORDER' | 'CHAOS' | string
   position: string
@@ -24,6 +25,7 @@ export interface LivePlayer {
 export interface LiveGameData {
   activePlayer?: {
     riotId?: string
+    riotIdGameName?: string
     summonerName?: string
     level?: number
     currentGold?: number
@@ -49,11 +51,28 @@ export function findChampion(p: LivePlayer, champs: ChampionSummary[]): Champion
   return champs.find((c) => c.id === id) ?? champs.find((c) => c.name === p.championName) ?? null
 }
 
+const norm = (v?: string) => (v ?? '').toLowerCase().replace(/\s+/g, '')
+
 export function isMe(p: LivePlayer, data: LiveGameData): boolean {
   const a = data.activePlayer
   if (!a) return false
-  if (a.riotId && p.riotId) return a.riotId === p.riotId
-  return !!a.summonerName && (a.summonerName === p.summonerName || a.summonerName === p.riotId)
+  // O jogo já mudou o formato algumas vezes (summonerName, riotId "Nome#TAG", riotIdGameName).
+  const mine = [a.riotId, a.summonerName, a.riotIdGameName, a.riotId?.split('#')[0], a.summonerName?.split('#')[0]].map(norm).filter(Boolean)
+  const theirs = [p.riotId, p.summonerName, p.riotIdGameName, p.riotId?.split('#')[0], p.summonerName?.split('#')[0]].map(norm).filter(Boolean)
+  if (a.riotId && p.riotId) return norm(a.riotId) === norm(p.riotId)
+  return mine.some((m) => theirs.includes(m))
+}
+
+/** Acha o seu jogador; se o nome não bater, usa o campeão que você travou na Seleção. */
+export function findMe(data: LiveGameData, champs: ChampionSummary[], lockedKey: string | null): LivePlayer | null {
+  const players = data.allPlayers ?? []
+  const byName = players.find((p) => isMe(p, data))
+  if (byName) return byName
+  if (lockedKey) {
+    const matches = players.filter((p) => findChampion(p, champs)?.key === lockedKey)
+    if (matches.length === 1) return matches[0]
+  }
+  return null
 }
 
 /** Item "fechado": custa 2000+ de ouro ou é bota completa (não componente). */
@@ -86,9 +105,9 @@ export function profileOf(champ: ChampionSummary | null, items: number[], sd: St
   return ap ? 'AP Burst' : 'AD Burst'
 }
 
-export function buildThreats(data: LiveGameData, champs: ChampionSummary[], sd: StaticData): ThreatInfo[] {
+export function buildThreats(data: LiveGameData, champs: ChampionSummary[], sd: StaticData, lockedKey: string | null = null): ThreatInfo[] {
   const players = data.allPlayers ?? []
-  const me = players.find((p) => isMe(p, data))
+  const me = findMe(data, champs, lockedKey)
   if (!me) return []
   const golds = players.map((p) => estimateGold(p, sd))
   const avg = golds.reduce((a, b) => a + b, 0) / Math.max(1, golds.length)

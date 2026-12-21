@@ -23,11 +23,14 @@ export class OverlayWindow {
   private mode: OverlayMode = 'hidden'
   private shortcut: string | null = null
   private inGame = false
+  /** false quando outro programa já usa o atalho (o Windows não deixa registrar). */
+  shortcutOk = true
 
   constructor(
     private readonly getShortcut: () => string,
     private readonly getCompactFixed: () => boolean,
     private readonly onModeChange: (mode: OverlayMode) => void,
+    private readonly log: (msg: string) => void = () => {},
   ) {}
 
   getMode(): OverlayMode {
@@ -71,6 +74,8 @@ export class OverlayWindow {
       win.setIgnoreMouseEvents(true, { forward: true })
       win.showInactive()
       win.setAlwaysOnTop(true, 'screen-saver')
+      win.moveTop()
+      this.log(`overlay ${mode} em ${JSON.stringify(win.getBounds())}`)
     }
     this.onModeChange(mode)
   }
@@ -110,10 +115,13 @@ export class OverlayWindow {
   private registerShortcut(): void {
     const accel = this.getShortcut()
     try {
-      if (accel && globalShortcut.register(accel, () => this.toggle())) this.shortcut = accel
-    } catch {
-      this.shortcut = null
+      this.shortcutOk = !!accel && globalShortcut.register(accel, () => this.toggle())
+      if (this.shortcutOk) this.shortcut = accel
+    } catch (e) {
+      this.shortcutOk = false
+      this.log(`atalho inválido "${accel}": ${(e as Error).message}`)
     }
+    this.log(this.shortcutOk ? `atalho ${accel} registrado` : `não consegui registrar o atalho ${accel} (outro programa usa?)`)
   }
 
   private unregisterShortcut(): void {

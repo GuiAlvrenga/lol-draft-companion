@@ -4,6 +4,7 @@ import { OverlayService } from '../electron/services/overlayService'
 import {
   buildThreats,
   championIdFromRaw,
+  findMe,
   powerSpikeLine,
   profileOf,
   recommendSituational,
@@ -79,6 +80,15 @@ describe('threatEngine', () => {
     expect(threats[2].profile).toBe('AP Burst')
   })
 
+  it('acha o seu jogador mesmo com formatos de nome diferentes', () => {
+    const d: LiveGameData = { ...game, activePlayer: { ...game.activePlayer, riotId: undefined, riotIdGameName: 'azir' } }
+    expect(findMe(d, champs, null)?.championName).toBe('Azir')
+    const unknown: LiveGameData = { ...game, activePlayer: { ...game.activePlayer, riotId: 'Outro#1' } }
+    expect(findMe(unknown, champs, null)).toBeNull()
+    // Sem bater o nome, usa o campeão travado na Seleção.
+    expect(findMe(unknown, champs, '268')?.championName).toBe('Azir')
+  })
+
   it('perfil por itens: crítico', () => {
     expect(profileOf(C('Jinx', '222', ['Marksman']), [3031], sd)).toBe('DPS/Crítico')
   })
@@ -120,8 +130,10 @@ describe('OverlayService', () => {
   const player = { id: 'p1', name: 'Mono', tag: 'KR1', alias: null, region: 'KR', tier: 'CHALLENGER', lp: 1500, games: 300, winRate: 58, rank: 1, build }
 
   function setup(live: { allGameData(): Promise<LiveGameData | null> }) {
+    const loaded = { championKey: '268', lane: 'MIDDLE', players: [player], loading: false, error: null }
     const builds = {
       lastLocked: null,
+      getBuilds: () => loaded,
       load: vi.fn(async () => ({ championKey: '268', lane: 'MIDDLE', players: [player], loading: false, error: null })),
       selectedPlayer: () => player,
       getSelected: () => 0,
@@ -173,6 +185,13 @@ describe('OverlayService', () => {
     await svc.refresh()
     expect(games).toEqual([true, false])
     expect(states.at(-1)).toBeNull()
+  })
+
+  it('abre o overlay mesmo sem identificar o jogador', async () => {
+    const { svc, games, states } = setup({ allGameData: async () => ({ ...game, activePlayer: { ...game.activePlayer, riotId: 'Outro#1' } }) })
+    await svc.refresh()
+    expect(games).toEqual([true])
+    expect(states.at(-1)?.inGame).toBe(true)
   })
 
   it('ignora ARAM (outro mapa)', async () => {

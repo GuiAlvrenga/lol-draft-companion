@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron'
+import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Lane, OverlayState, PoolEntry, Settings } from '../shared/types'
 import { OverlayWindow } from './overlayWindow'
@@ -38,6 +39,26 @@ app.on('second-instance', () => {
     mainWindow.focus()
   }
 })
+
+/** Log simples em %APPDATA%/LoL Draft Companion/overlay.log para diagnosticar o overlay. */
+function log(msg: string): void {
+  try {
+    const file = join(app.getPath('userData'), 'overlay.log')
+    try {
+      if (statSync(file).size > 512 * 1024) writeFileSync(file, '')
+    } catch {
+      // ainda não existe
+    }
+    appendFileSync(file, `${new Date().toISOString()} ${msg}\n`)
+  } catch {
+    // sem log
+  }
+}
+
+let inGameNow = false
+function gameStatus() {
+  return { inGame: inGameNow, shortcut: store.settings.overlayShortcut, shortcutOk: overlayWindow.shortcutOk, mode: overlayWindow.getMode() }
+}
 
 function sendOverlay(s: OverlayState | null): void {
   send('overlay:state', s ? { ...s, compact: overlayWindow.getMode() === 'compact' } : null)
@@ -118,6 +139,8 @@ function registerIpc(): void {
   ipcMain.handle('overlay:setCompact', (_e, compact: boolean) => overlayWindow.setMode(compact ? 'compact' : 'full'))
   ipcMain.handle('overlay:cyclePlayer', (_e, delta: number) => overlay.cyclePlayer(Number(delta) < 0 ? -1 : 1))
   ipcMain.handle('overlay:hide', () => overlayWindow.toggle())
+  ipcMain.handle('overlay:toggle', () => overlayWindow.toggle())
+  ipcMain.handle('game:getStatus', () => gameStatus())
   ipcMain.on('overlay:interactive', (_e, v: boolean) => overlayWindow.setInteractive(Boolean(v)))
   ipcMain.on('overlay:editing', (_e, v: boolean) => overlayWindow.setEditing(Boolean(v)))
   ipcMain.handle('overlay:saveNote', (_e, text: string) => {
@@ -193,7 +216,11 @@ app.whenReady().then(() => {
   overlayWindow = new OverlayWindow(
     () => store.settings.overlayShortcut,
     () => store.settings.overlayCompactFixed,
-    () => sendOverlay(overlay.getState()),
+    () => {
+      sendOverlay(overlay.getState())
+      send('game:status', gameStatus())
+    },
+    log,
   )
   overlay = new OverlayService(
     new LiveClientApi(),
@@ -204,9 +231,11 @@ app.whenReady().then(() => {
     () => store.get().matchupNotes,
     (s) => sendOverlay(s),
     (inGame) => {
+      inGameNow = inGame
       overlayWindow.setInGame(inGame)
-      send('game:inGame', inGame)
+      send('game:status', gameStatus())
     },
+    log,
   )
   lastShortcut = store.settings.overlayShortcut
   store.onChange(() => {

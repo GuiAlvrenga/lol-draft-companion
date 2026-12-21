@@ -6,8 +6,8 @@ import {
   buildThreats,
   estimateGold,
   findChampion,
+  findMe,
   isCompletedItem,
-  isMe,
   laneOf,
   powerSpikeLine,
   recommendSituational,
@@ -27,6 +27,8 @@ export class OverlayService {
   private timer: NodeJS.Timeout | null = null
   private stopped = false
   private matchupCache = new Map<string, number | null>()
+  private inGame = false
+  private warned = false
 
   constructor(
     private readonly live: { allGameData(): Promise<LiveGameData | null> },
@@ -37,6 +39,7 @@ export class OverlayService {
     private readonly getNotes: () => Record<string, string>,
     private readonly onState: (s: OverlayState | null) => void,
     private readonly onGame: (inGame: boolean) => void,
+    private readonly log: (msg: string) => void = () => {},
   ) {}
 
   getState(): OverlayState | null {
@@ -72,7 +75,7 @@ export class OverlayService {
       // A partida pode fechar no meio de uma leitura.
     }
     if (this.stopped) return
-    this.timer = setTimeout(() => void this.tick(), this.state?.inGame ? POLL_IN_GAME_MS : POLL_IDLE_MS)
+    this.timer = setTimeout(() => void this.tick(), this.inGame ? POLL_IN_GAME_MS : POLL_IDLE_MS)
   }
 
   private emit(s: OverlayState | null): void {
@@ -81,31 +84,50 @@ export class OverlayService {
   }
 
   async update(data: LiveGameData | null): Promise<void> {
-    const wasInGame = !!this.state?.inGame
+    const wasInGame = this.inGame
     // Só Summoner's Rift faz sentido (builds e rotas); ARAM e afins ficam de fora.
     if (!data || (data.gameData?.mapNumber && data.gameData.mapNumber !== 11)) {
       if (wasInGame) {
+        this.inGame = false
+        this.warned = false
+        this.log('partida terminou')
         this.matchupCache.clear()
         this.emit(null)
         this.onGame(false)
       }
       return
     }
+    // Partida detectada: avisa já (registra o atalho), mesmo antes de ter tudo calculado.
+    if (!wasInGame) {
+      this.inGame = true
+      this.log('partida detectada')
+      this.onGame(true)
+    }
     const sd = await this.getStatic()
-    if (!sd) return
     const champs = this.getChampions()
     const players = data.allPlayers ?? []
-    const me = players.find((p) => isMe(p, data))
-    if (!me) return
-    const myChamp = findChampion(me, champs)
     const locked = this.builds.lastLocked
+    const me = sd ? findMe(data, champs, locked?.championKey ?? null) : null
+    if (!sd || !me) {
+      if (!this.warned) {
+        this.warned = true
+        this.log(!sd ? 'sem dados do patch ainda' : `jogador não identificado: active=${JSON.stringify(data.activePlayer?.riotId ?? data.activePlayer?.summonerName)} players=${JSON.stringify(players.map((p) => p.riotId ?? p.summonerName))}`)
+      }
+      this.emit(this.state ?? emptyState())
+      return
+    }
+    const myChamp = findChampion(me, champs)
     const myLane: Lane | null = laneOf(me) ?? (locked && locked.championKey === myChamp?.key ? locked.lane : null)
     const opponent = myLane ? (players.find((p) => p.team !== me.team && laneOf(p) === myLane) ?? null) : null
     const enemyChamp = opponent ? findChampion(opponent, champs) : null
 
-    // Build do Mono selecionado (carrega na primeira leitura da partida).
-    const builds = myChamp ? await this.builds.load(myChamp.key, myLane) : null
-    const player = this.builds.selectedPlayer()
+    // Build do Mono selecionado: busca em segundo plano, sem travar o overlay.
+    let builds = this.builds.getBuilds()
+    if (myChamp && (builds?.championKey !== myChamp.key || builds.lane !== myLane)) {
+      void this.builds.load(myChamp.key, myLane).then(() => this.refresh().catch(() => undefined))
+      builds = null
+    }
+    const player = builds ? this.builds.selectedPlayer() : null
     const build = player?.build ?? null
 
     const owned = me.items.map((i) => i.itemID)
@@ -120,7 +142,7 @@ export class OverlayService {
     const spent = Object.values(abilityLevels).reduce((a, b) => a + b, 0)
     const nextSkill = build?.skillOrder[spent] ?? null
 
-    const threats = buildThreats(data, champs, sd)
+    const threats = buildThreats(data, champs, sd, locked?.championKey ?? null)
     const situational = recommendSituational(threats, myChamp, build?.situational ?? [], owned, sd)
 
     const completed = (p: LivePlayer) => p.items.filter((i) => isCompletedItem(i.itemID, sd) && !sd.items[String(i.itemID)]?.tags.includes('Boots')).length
@@ -159,7 +181,6 @@ export class OverlayService {
       compact: false,
     }
     this.emit(state)
-    if (!wasInGame) this.onGame(true)
   }
 
   private async matchupWr(me: ChampionSummary, enemyKey: string, lane: Lane): Promise<number | null> {
@@ -184,4 +205,12 @@ export function tierLabel(tier: string): string {
     PLATINUM: 'Platina',
   }
   return map[tier] ?? tier
+}
+
+function emptyState(): OverlayState {
+  return {
+    inGame: true, gameTime: 0, myChampionKey: null, myLane: null, enemyKey: null, verdict: 'UNKNOWN', matchupWr: null,
+    players: [], playerIndex: 0, build: null, owned: [], currentGold: 0, nextItem: null, level: 1, abilityLevels: {},
+    nextSkill: null, powerSpike: null, laneGold: null, threats: [], situational: [], note: '', compact: false,
+  }
 }

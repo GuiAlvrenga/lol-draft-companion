@@ -41,6 +41,8 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - **Painel completo:** build do Mono com check nos itens que você já tem e `Falta: X ouro`, runas ativas, linha de skills 1–18 com o próximo ponto em destaque, Power Spike, nota da matchup (editável ali mesmo) e o seletor `< Build: Player >` para trocar de Mono sem sair do jogo.
 - **Radar de Ameaças (ao vivo):** lê a [Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api) a cada 2 s. O ouro de cada inimigo é estimado pelo valor dos itens + nível + CS (a API não informa o ouro dos outros), comparado com a média da partida. Também mostra KDA, perfil de dano (AD Burst, AP Burst, Crítico, Tanque, Cura Alta…) e itens fechados.
 - **Situacionais recomendados:** 2 a 3 itens priorizados pelas ameaças vivas, de preferência entre os situacionais que os Monos realmente usam, com o motivo (ex.: `Prioridade vs Viego 7/1`, `Vs burst Syndra`, `Vs MR Ornn`).
+- Durante a partida aparece **"Em partida • Abrir overlay"** no topo da janela principal: clicar nele abre/fecha o overlay (útil se o atalho não funcionar). Se o chip ficar vermelho, o Windows não deixou registrar o atalho porque outro programa já usa; troque o atalho nas configurações.
+- Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
 ## Como rodar (Windows)

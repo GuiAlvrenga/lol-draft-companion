@@ -374,6 +374,13 @@ export interface OverlayState {
   compact: boolean
 }
 
+export interface GameStatus {
+  inGame: boolean
+  shortcut: string
+  shortcutOk: boolean
+  mode: 'hidden' | 'full' | 'compact'
+}
+
 export interface CompanionApi {
   window: {
     minimize(): void
@@ -415,6 +422,10 @@ export interface CompanionApi {
     /** Pede foco de teclado para editar a nota (e devolve depois). */
     setEditing(editing: boolean): void
     saveNote(text: string): Promise<void>
+    /** Mostra/oculta o painel (mesmo efeito do atalho), a partir da janela principal. */
+    toggle(): Promise<void>
+    getGameStatus(): Promise<GameStatus>
+    onGameStatus(cb: (s: GameStatus) => void): () => void
   }
   stats: {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */

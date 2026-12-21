@@ -1,4 +1,6 @@
-import { Minus, Square, X } from 'lucide-react'
+import { Gamepad2, Minus, Square, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { GameStatus } from '../../shared/types'
 import { useApp, type Screen } from '../store/appStore'
 import { Toggle } from './ui'
 
@@ -43,6 +45,8 @@ export function TopBar() {
         <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-positive' : 'bg-muted/60'}`} />
         {connected ? 'LoL Conectado' : 'Aguardando LoL'}
       </span>
+
+      <GameChip />
 
       {screen === 'draft' && data && (
         <label className="no-drag absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-[13px] font-medium">
@@ -89,5 +93,29 @@ function Logo() {
       <circle cx="12" cy="12" r="10.5" stroke="#D4AF37" strokeWidth="1.5" />
       <path d="M8.5 5.5v13h7" stroke="#D4AF37" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/** Aparece durante a partida: mostra o atalho e abre/fecha o overlay com um clique. */
+function GameChip() {
+  const [status, setStatus] = useState<GameStatus | null>(null)
+  useEffect(() => {
+    void window.companion.overlay.getGameStatus().then(setStatus)
+    return window.companion.overlay.onGameStatus(setStatus)
+  }, [])
+  if (!status?.inGame) return null
+  const open = status.mode === 'full'
+  return (
+    <button
+      type="button"
+      onClick={() => void window.companion.overlay.toggle()}
+      title={status.shortcutOk ? `Atalho ${status.shortcut} registrado` : `O Windows não deixou registrar ${status.shortcut} (outro programa usa). Troque o atalho nas configurações.`}
+      className={`no-drag flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px] ${
+        status.shortcutOk ? 'border-gold/40 bg-gold/10 text-gold' : 'border-negative/40 bg-negative/10 text-negative'
+      }`}
+    >
+      <Gamepad2 size={13} />
+      Em partida • {open ? 'Fechar overlay' : 'Abrir overlay'} {status.shortcutOk ? `(${status.shortcut})` : '(atalho indisponível)'}
+    </button>
   )
 }
