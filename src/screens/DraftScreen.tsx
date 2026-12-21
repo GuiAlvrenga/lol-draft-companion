@@ -1,0 +1,552 @@
+import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, NotebookPen, Sparkles, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { CompXray, DraftSlot, DraftState, MatchupInfo, Recommendation } from '../../shared/types'
+import { Badge, ChampionIcon } from '../components/ui'
+import { grade, laneLabel, laneLong, pct, signed, verdictLabel, verdictTone } from '../lib/format'
+import { useApp } from '../store/appStore'
+
+export function DraftScreen() {
+  const draft = useApp((s) => s.draft)
+  if (!draft) return <EmptyDraft />
+  return (
+    <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
+      <TeamBar draft={draft} />
+      <div className="flex min-h-0 flex-1 gap-4">
+        <Recommendations draft={draft} />
+        <MatchupDetails draft={draft} />
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+
+function EmptyDraft() {
+  const connected = useApp((s) => s.lcu?.connected)
+  const [loading, setLoading] = useState(false)
+  return (
+    <div className="grid h-full place-items-center p-8">
+      <div className="max-w-md rounded-xl border border-border bg-surface p-8 text-center">
+        <Hourglass className="mx-auto mb-4 text-gold" size={28} strokeWidth={1.5} />
+        <h2 className="mb-2 text-lg font-semibold">Aguardando Seleção de Campeões</h2>
+        <p className="mb-6 text-sm leading-relaxed text-muted">
+          {connected
+            ? 'Quando a seleção começar, esta tela abre sozinha com o 5v5 ao vivo e as recomendações da sua pool.'
+            : 'Abra o cliente do LoL. Quando a seleção começar, esta tela abre sozinha.'}
+        </p>
+        <button
+          disabled={loading}
+          onClick={async () => {
+            setLoading(true)
+            await window.companion.draft.startDemo().finally(() => setLoading(false))
+          }}
+          className="inline-flex items-center gap-2 rounded-lg border border-gold/50 px-4 py-2 text-[13px] font-semibold text-gold hover:bg-gold/10 disabled:opacity-50"
+        >
+          {loading ? <Loader2 size={15} className="animate-spin" /> : <FlaskConical size={15} />}
+          Simular um Draft
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Barra 5v5
+
+function useCountdown(endsAt: number | null): number | null {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!endsAt) return
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [endsAt])
+  return endsAt ? Math.max(0, Math.ceil((endsAt - now) / 1000)) : null
+}
+
+function TeamBar({ draft }: { draft: DraftState }) {
+  const seconds = useCountdown(draft.timerEndsAt)
+  const matchupByLane = new Map(draft.matchups.map((m) => [m.lane, m]))
+
+  return (
+    <section className="relative shrink-0 rounded-xl border border-gold/25 bg-surface/70">
+      {draft.demo && <DemoBanner />}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-stretch">
+        {/* Seu time */}
+        <div className="px-4 pb-3 pt-2.5">
+          <div className="mb-2 flex items-center gap-3">
+            <BanRow bans={draft.allyBans} />
+            <span className="h-px flex-1 bg-border" />
+            <span className="text-[12px] font-semibold tracking-[0.16em] text-gold">SEU TIME</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <div className="flex justify-between gap-1">
+            {draft.allies.map((s) => (
+              <Slot key={s.cellId} slot={s} side="ally" matchup={s.lane ? matchupByLane.get(s.lane) : undefined} />
+            ))}
+          </div>
+        </div>
+
+        {/* Centro: fase e timer */}
+        <div className="flex flex-col items-center justify-center gap-1.5 border-x border-border px-4">
+          <div className="grid h-11 w-11 rotate-45 place-items-center rounded-md border border-gold/60 bg-base">
+            <span className="-rotate-45 text-[13px] font-bold text-gold">VS</span>
+          </div>
+          <span className="mt-1 text-[11px] text-muted">{draft.phaseLabel}</span>
+          {seconds !== null && <span className="text-[15px] font-semibold tabular-nums">{seconds}s</span>}
+        </div>
+
+        {/* Inimigo */}
+        <div className="px-4 pb-3 pt-2.5">
+          <div className="mb-2 flex items-center gap-3">
+            <span className="h-px flex-1 bg-border" />
+            <span className="text-[12px] font-semibold tracking-[0.16em] text-negative/90">INIMIGO</span>
+            <span className="h-px flex-1 bg-border" />
+            <BanRow bans={draft.enemyBans} />
+          </div>
+          <div className="flex justify-between gap-1">
+            {draft.enemies.map((s) => (
+              <Slot key={s.cellId} slot={s} side="enemy" draft={draft} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function DemoBanner() {
+  return (
+    <div className="absolute -top-2.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-gold/40 bg-base px-2 py-0.5 text-[11px] text-gold">
+      <FlaskConical size={12} />
+      Simulação
+      <button onClick={() => void window.companion.draft.startDemo()} className="ml-1 flex items-center gap-1 rounded px-1 text-muted hover:text-text" title="Nova simulação">
+        <Dices size={12} /> Nova
+      </button>
+      <button onClick={() => void window.companion.draft.stopDemo()} className="flex items-center rounded px-1 text-muted hover:text-text" title="Sair da simulação">
+        <X size={12} />
+      </button>
+    </div>
+  )
+}
+
+function BanRow({ bans }: { bans: string[] }) {
+  const champs = useApp((s) => s.championsByKey)
+  const slots = Array.from({ length: 5 }, (_, i) => bans[i] ?? null)
+  return (
+    <div className="flex items-center gap-1">
+      <span className="mr-1 text-[10px] font-semibold tracking-wider text-muted">BANS</span>
+      {slots.map((key, i) =>
+        key ? (
+          <div key={i} className="relative" title={champs[key]?.name}>
+            <ChampionIcon champion={champs[key]} size={20} className="grayscale" />
+            <span className="absolute inset-0 rounded-md ring-1 ring-negative/70" />
+          </div>
+        ) : (
+          <span key={i} className="grid h-5 w-5 place-items-center rounded-md border border-negative/30 text-negative/50">
+            <Ban size={11} />
+          </span>
+        ),
+      )}
+    </div>
+  )
+}
+
+function Slot({ slot, side, matchup, draft }: { slot: DraftSlot; side: 'ally' | 'enemy'; matchup?: MatchupInfo; draft?: DraftState }) {
+  const champ = useApp((s) => (slot.championKey ? s.championsByKey[slot.championKey] : undefined))
+  const [flexOpen, setFlexOpen] = useState(false)
+  const highlight = slot.isMe ? 'border-gold bg-gold/10' : slot.isLaneOpponent ? 'border-negative/60 bg-negative/5' : 'border-transparent'
+
+  return (
+    <div className="relative flex w-[92px] flex-col items-center">
+      <div className={`relative flex w-full flex-col items-center rounded-lg border px-1 pb-1.5 pt-2 ${highlight}`}>
+        {slot.isMe && <span className="absolute -top-2 rounded bg-gold px-1.5 text-[9.5px] font-bold text-base">VOCÊ</span>}
+        <div className="relative">
+          {champ ? (
+            <ChampionIcon champion={champ} size={48} className={slot.hover ? 'opacity-50' : ''} />
+          ) : (
+            <div className="grid h-12 w-12 place-items-center rounded-md border border-dashed border-border text-muted/50">?</div>
+          )}
+          {slot.hover && champ && <span className="absolute inset-x-0 bottom-0.5 text-center text-[9px] font-semibold text-gold">HOVER</span>}
+          {!slot.hover && champ && side === 'ally' && slot.isMe && (
+            <Lock size={11} className="absolute -right-1 -bottom-1 rounded bg-base p-0.5 text-gold" />
+          )}
+        </div>
+        <span className="mt-1 w-full truncate text-center text-[11.5px]">
+          {champ?.name ?? (side === 'ally' ? (slot.isMe ? 'Você' : 'Escolhendo…') : '—')}
+        </span>
+        <span className={`text-[10.5px] ${slot.laneFromOverride ? 'text-gold' : 'text-muted'}`} title={slot.laneFromClient ? 'Rota do cliente' : 'Rota inferida pelo campeão'}>
+          {slot.lane ? laneLabel[slot.lane] : '—'}
+          {slot.lane && !slot.laneFromClient && !slot.laneFromOverride && champ && <span className="text-muted/60">?</span>}
+        </span>
+      </div>
+
+      {/* Indicador de matchup da rota (aliados) */}
+      {side === 'ally' && matchup && matchup.verdict !== 'UNKNOWN' && (
+        <span className="mt-1">
+          <Badge tone={verdictTone[matchup.verdict]}>{matchup.wr?.toFixed(1)}%</Badge>
+        </span>
+      )}
+
+      {/* Troca manual de laner (Flex) */}
+      {side === 'enemy' && slot.isLaneOpponent && draft && (
+        <button
+          onClick={() => setFlexOpen((v) => !v)}
+          className="mt-1 flex items-center gap-1 rounded border border-border bg-base px-1.5 py-0.5 text-[10px] text-gold hover:border-gold/50"
+        >
+          <ArrowLeftRight size={10} /> Trocar Laner
+        </button>
+      )}
+      {side === 'enemy' && !draft?.enemies.some((e) => e.isLaneOpponent) && draft?.myLane && slot.championKey && (
+        <button
+          onClick={() => void window.companion.draft.setEnemyLane(slot.cellId, draft.myLane)}
+          className="mt-1 rounded border border-border bg-base px-1.5 py-0.5 text-[10px] text-muted hover:text-gold"
+          title="Marcar como seu oponente de rota"
+        >
+          É meu laner
+        </button>
+      )}
+      {flexOpen && draft && <FlexMenu draft={draft} current={slot} onClose={() => setFlexOpen(false)} />}
+    </div>
+  )
+}
+
+function FlexMenu({ draft, current, onClose }: { draft: DraftState; current: DraftSlot; onClose: () => void }) {
+  const champs = useApp((s) => s.championsByKey)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose()
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [onClose])
+  const others = draft.enemies.filter((e) => e.cellId !== current.cellId && e.championKey)
+  return (
+    <div ref={ref} className="absolute top-full z-20 mt-1 w-48 rounded-lg border border-border bg-base p-1.5 shadow-2xl">
+      <div className="px-2 pb-1.5 pt-1 text-[11px] text-muted">Quem vai na sua rota ({draft.myLane ? laneLong[draft.myLane] : ''})?</div>
+      {others.map((e) => (
+        <button
+          key={e.cellId}
+          onClick={() => {
+            void window.companion.draft.setEnemyLane(e.cellId, draft.myLane)
+            onClose()
+          }}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-surface"
+        >
+          <ChampionIcon champion={champs[e.championKey!]} size={22} />
+          <span className="flex-1 truncate">{champs[e.championKey!]?.name}</span>
+          <span className="text-[10.5px] text-muted">{e.lane ? laneLabel[e.lane] : ''}</span>
+        </button>
+      ))}
+      {current.laneFromOverride && (
+        <button
+          onClick={() => {
+            void window.companion.draft.setEnemyLane(current.cellId, null)
+            onClose()
+          }}
+          className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-[12px] text-muted hover:bg-surface hover:text-text"
+        >
+          Voltar para a rota automática
+        </button>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Recomendações
+
+function Recommendations({ draft }: { draft: DraftState }) {
+  const [tab, setTab] = useState<'pool' | 'meta'>('pool')
+  const champs = useApp((s) => s.championsByKey)
+  const recs = tab === 'pool' ? draft.pool : draft.meta
+  const ban = draft.bans[0]
+
+  return (
+    <aside className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface/60">
+      <div className="grid grid-cols-2 border-b border-border">
+        {(['pool', 'meta'] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`relative py-3 text-[12.5px] font-semibold tracking-wide ${tab === t ? 'text-gold' : 'text-muted hover:text-text'}`}
+          >
+            {t === 'pool' ? 'SUA POOL' : 'Meta Geral'}
+            {tab === t && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-gold" />}
+          </button>
+        ))}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
+        {draft.loadingStats && recs.length === 0 && (
+          <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] text-muted">
+            <Loader2 size={14} className="animate-spin" /> Buscando estatísticas…
+          </div>
+        )}
+        {!draft.loadingStats && recs.length === 0 && (
+          <p className="px-4 py-10 text-center text-[12.5px] leading-relaxed text-muted">
+            {tab === 'pool'
+              ? draft.myLane
+                ? `Nenhum campeão da sua pool para ${laneLong[draft.myLane]} disponível. Veja a aba Meta Geral ou adicione campeões no Hub.`
+                : 'Sua rota ainda não foi definida.'
+              : 'Sem dados do meta para esta rota agora.'}
+          </p>
+        )}
+        {recs.map((r, i) => (
+          <RecCard key={r.championKey} rec={r} best={i === 0} isFocus={draft.focus?.allyKey === r.championKey} />
+        ))}
+        {draft.statsError && <p className="px-1 text-[11px] leading-snug text-negative/80">{draft.statsError}</p>}
+      </div>
+
+      {ban && (
+        <div className="flex items-center gap-3 border-t border-border bg-base/40 px-3 py-2.5">
+          <ChampionIcon champion={champs[ban.championKey]} size={36} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px]">
+              Ban Sugerido: <span className="font-semibold">{champs[ban.championKey]?.name}</span>
+            </div>
+            <span className="mt-0.5 inline-flex items-center gap-1 rounded border border-negative/30 bg-negative/10 px-1.5 text-[10.5px] text-negative">
+              <Ban size={10} /> {ban.reason}
+            </span>
+          </div>
+          <div className="flex gap-1">
+            {draft.bans.slice(1).map((b) => (
+              <span key={b.championKey} title={`${champs[b.championKey]?.name}: ${b.reason}`}>
+                <ChampionIcon champion={champs[b.championKey]} size={24} className="opacity-70" />
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </aside>
+  )
+}
+
+function RecCard({ rec, best, isFocus }: { rec: Recommendation; best: boolean; isFocus: boolean }) {
+  const champ = useApp((s) => s.championsByKey[rec.championKey])
+  const b = rec.breakdown
+  const tone = (v: number | null) => (v === null ? 'text-muted' : v > 0.4 ? 'text-positive' : v < -0.4 ? 'text-negative' : 'text-text')
+  const laneTone = b.laneWr === null ? 'text-muted' : b.laneWr >= 52 ? 'text-positive' : b.laneWr <= 48.4 ? 'text-negative' : 'text-text'
+
+  return (
+    <div className={`rounded-lg border bg-surface p-3 ${isFocus ? 'border-gold/60' : 'border-border'}`}>
+      <div className="flex gap-3">
+        <ChampionIcon champion={champ} size={44} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-[14px] font-semibold">{champ?.name ?? rec.championKey}</span>
+            {rec.tier && <span className="text-[10.5px] text-muted">T{rec.tier}</span>}
+            {best && <Sparkles size={12} className="text-gold" />}
+            <span
+              className={`ml-auto rounded-md px-2 py-0.5 text-[13px] font-bold tabular-nums ${
+                rec.score >= 70 ? 'bg-gold text-base' : rec.score >= 50 ? 'bg-gold/20 text-gold' : 'bg-surface-2 text-muted'
+              }`}
+              title="Nota geral (0-100)"
+            >
+              {rec.score}
+            </span>
+          </div>
+          {rec.reasons.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {rec.reasons.map((r) => (
+                <Badge key={r} tone={r.startsWith('Aguardando') || r.startsWith('Sofre') || r.startsWith('Pouco') ? 'neutral' : 'gold'}>
+                  {r}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1 text-[10.5px] tabular-nums">
+        <Chip title="Sinergia com os aliados e o que falta no time">
+          Comp: <b className="text-gold">{grade(b.comp)}</b>
+        </Chip>
+        <Chip title="Vantagem média contra os inimigos já revelados">
+          Vs Time: <b className={tone(b.vsTeamDelta)}>{signed(b.vsTeamDelta)}</b>
+        </Chip>
+        <Chip title={b.laneGames ? `Contra o oponente de rota, ${b.laneGames.toLocaleString('pt-BR')} jogos (ajustado à média do elo)` : 'Oponente de rota ainda não revelado'}>
+          Lane WR: <b className={laneTone}>{pct(b.laneWr)}</b>
+        </Chip>
+      </div>
+    </div>
+  )
+}
+
+function Chip({ children, title }: { children: React.ReactNode; title?: string }) {
+  return (
+    <span title={title} className="rounded border border-border bg-base/60 px-1.5 py-px text-muted">
+      {children}
+    </span>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Detalhes da matchup
+
+function MatchupDetails({ draft }: { draft: DraftState }) {
+  const champs = useApp((s) => s.championsByKey)
+  const focus = draft.focus
+  const ally = focus?.allyKey ? champs[focus.allyKey] : undefined
+  const enemy = focus?.enemyKey ? champs[focus.enemyKey] : undefined
+
+  return (
+    <section className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+      <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+        <h2 className="text-[19px] font-semibold">
+          {ally?.name ?? 'Seu campeão'} <span className="text-muted">vs</span> {enemy?.name ?? '?'}
+          <span className="ml-2 text-[14px] font-normal text-muted">• {draft.myLane ? `${laneLong[draft.myLane]} Matchup` : 'Rota indefinida'}</span>
+        </h2>
+        {focus && (
+          <Badge tone={verdictTone[focus.verdict]}>
+            {verdictLabel(focus.verdict, ally?.name ?? null, enemy?.name ?? null)}
+            {focus.wr !== null && ` (${focus.wr.toFixed(1)}%)`}
+          </Badge>
+        )}
+        {focus && focus.games > 0 && <span className="text-[11.5px] text-muted">{focus.games.toLocaleString('pt-BR')} jogos</span>}
+        {draft.loadingStats && <Loader2 size={14} className="animate-spin text-muted" />}
+      </header>
+
+      <TeamMatchups matchups={draft.matchups} />
+
+      <div className="grid grid-cols-2 gap-4">
+        <XrayCard ally={draft.xray.ally} enemy={draft.xray.enemy} />
+        <NoteCard allyKey={focus?.allyKey ?? null} enemyKey={focus?.enemyKey ?? null} />
+      </div>
+
+      <div className="rounded-xl border border-dashed border-border p-4 text-[12.5px] text-muted">
+        <div className="mb-1 font-semibold uppercase tracking-[0.12em] text-[11px]">Top Players, Runas, Build e Ordem de Skills</div>
+        Chegam na Fase 3: seletor de Top 1/2/3 Monos desta matchup, runas e feitiços, build e o botão de importar tudo no cliente.
+      </div>
+    </section>
+  )
+}
+
+function TeamMatchups({ matchups }: { matchups: MatchupInfo[] }) {
+  const champs = useApp((s) => s.championsByKey)
+  return (
+    <div className="rounded-xl border border-border bg-surface/60 p-4">
+      <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Matchups do Time</div>
+      <div className="grid grid-cols-5 gap-2">
+        {matchups.map((m) => {
+          const a = m.allyKey ? champs[m.allyKey] : undefined
+          const e = m.enemyKey ? champs[m.enemyKey] : undefined
+          const color =
+            m.verdict === 'ALLY' ? 'border-positive/40' : m.verdict === 'ENEMY' ? 'border-negative/40' : m.verdict === 'SKILL' ? 'border-gold/40' : 'border-border'
+          return (
+            <div key={m.lane} className={`rounded-lg border bg-base/40 p-2 ${color}`}>
+              <div className="mb-1.5 text-[10.5px] font-semibold text-muted">{laneLong[m.lane]}</div>
+              <div className="flex items-center gap-1">
+                <ChampionIcon champion={a} size={26} />
+                <span className="text-[10px] text-muted">vs</span>
+                <ChampionIcon champion={e} size={26} />
+              </div>
+              <div className="mt-1.5 text-[10.5px] leading-tight">
+                {m.verdict === 'UNKNOWN' ? (
+                  <span className="text-muted">{a && e ? 'Sem dados' : 'Aguardando'}</span>
+                ) : (
+                  <span className={m.verdict === 'ALLY' ? 'text-positive' : m.verdict === 'ENEMY' ? 'text-negative' : 'text-gold'}>
+                    {m.verdict === 'ALLY' ? 'Favorável' : m.verdict === 'ENEMY' ? 'Desfavorável' : 'Skill Matchup'}{' '}
+                    <span className="tabular-nums">{m.wr?.toFixed(1)}%</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function level(v: number, words: [string, string, string]): string {
+  return v >= 70 ? words[0] : v >= 45 ? words[1] : words[2]
+}
+
+function XrayCard({ ally, enemy }: { ally: CompXray; enemy: CompXray }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface/60 p-4">
+      <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Raio-X da Comp</div>
+      {ally.champions === 0 ? (
+        <p className="text-[12.5px] text-muted">Aparece quando o seu time começar a escolher.</p>
+      ) : (
+        <>
+          <div className="mb-1 text-[12px]">
+            Dano: <span className="text-gold-soft">AD {ally.ad}%</span> <span className="text-muted">/</span>{' '}
+            <span className="text-sky-400">AP {ally.ap}%</span>
+          </div>
+          <div className="mb-4 flex h-1.5 overflow-hidden rounded-full bg-surface-2">
+            <div className="bg-gold-soft" style={{ width: `${ally.ad}%` }} />
+            <div className="bg-sky-500" style={{ width: `${ally.ap}%` }} />
+          </div>
+          <Bar label="Controle de Grupo (CC)" value={ally.cc} word={level(ally.cc, ['Alto', 'Médio', 'Baixo'])} />
+          <Bar label="Linha de Frente" value={ally.frontline} word={level(ally.frontline, ['Alta', 'Média', 'Baixa'])} />
+          <Bar label="Late Game" value={ally.lateGame} word={level(ally.lateGame, ['Forte', 'Médio', 'Fraco'])} />
+          {ally.alerts.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1">
+              {ally.alerts.map((a) => (
+                <Badge key={a} tone="negative">
+                  Seu time: {a.toLowerCase()}
+                </Badge>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 text-[12px] text-muted">
+            Sua comp: <span className="text-gold">{ally.style}</span>
+            {enemy.champions > 0 && (
+              <>
+                {' '}
+                • Inimigo: <span className="text-gold">{enemy.style}</span>{' '}
+                <span className="tabular-nums">
+                  (AD {enemy.ad}% / AP {enemy.ap}%)
+                </span>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Bar({ label, value, word }: { label: string; value: number; word: string }) {
+  return (
+    <div className="mb-2 grid grid-cols-[1fr_auto_110px_36px] items-center gap-2 text-[12px]">
+      <span className="text-muted">{label}</span>
+      <span className="text-gold">{word}</span>
+      <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+        <div className="h-full rounded-full bg-gold" style={{ width: `${value}%` }} />
+      </div>
+      <span className="text-right tabular-nums text-muted">{value}%</span>
+    </div>
+  )
+}
+
+function NoteCard({ allyKey, enemyKey }: { allyKey: string | null; enemyKey: string | null }) {
+  const champs = useApp((s) => s.championsByKey)
+  const notes = useApp((s) => s.data?.matchupNotes ?? {})
+  const setNote = useApp((s) => s.setNote)
+  const key = allyKey && enemyKey ? `${allyKey}:${enemyKey}` : null
+  const saved = key ? (notes[key] ?? '') : ''
+  const [text, setText] = useState(saved)
+  useEffect(() => setText(saved), [saved, key])
+
+  return (
+    <div className="flex flex-col rounded-xl border border-border bg-surface/60 p-4">
+      <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
+        <NotebookPen size={13} /> Nota da Matchup
+      </div>
+      {!key ? (
+        <p className="text-[12.5px] text-muted">Disponível quando o seu campeão e o oponente de rota estiverem definidos.</p>
+      ) : (
+        <>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => text !== saved && void setNote(key, text)}
+            placeholder={`Dicas para ${champs[allyKey!]?.name} vs ${champs[enemyKey!]?.name}…`}
+            className="min-h-[110px] flex-1 resize-none rounded-md border border-border bg-base/50 p-2.5 text-[12.5px] leading-relaxed outline-none focus:border-gold/50"
+          />
+          <span className="mt-1.5 text-[11px] text-muted">Salva ao sair do campo. Também aparece no overlay (Fase 4).</span>
+        </>
+      )}
+    </div>
+  )
+}

@@ -10,5 +10,5 @@
     "allowImportingTsExtensions": true,
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["electron/**/*", "shared/**/*", "electron.vite.config.ts", "tests/**/*"]
+  "include": ["electron/**/*", "shared/**/*", "electron.vite.config.ts", "tests/**/*", "src/env.d.ts"]
 }

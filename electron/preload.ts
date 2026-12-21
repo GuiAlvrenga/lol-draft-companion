@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { CompanionApi, DataStatus, LcuStatus } from '../shared/types'
+import type { CompanionApi, DataStatus, DraftState, LcuStatus } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -23,6 +23,16 @@ const api: CompanionApi = {
     getStatus: () => ipcRenderer.invoke('lcu:getStatus'),
     onStatus: (cb) => subscribe<LcuStatus>('lcu:status', cb),
     getPersonalStats: () => ipcRenderer.invoke('lcu:getPersonalStats'),
+  },
+  draft: {
+    getState: () => ipcRenderer.invoke('draft:getState'),
+    onState: (cb) => subscribe<DraftState | null>('draft:state', cb),
+    setEnemyLane: (cellId, lane) => ipcRenderer.invoke('draft:setEnemyLane', cellId, lane),
+    startDemo: () => ipcRenderer.invoke('draft:startDemo'),
+    stopDemo: () => ipcRenderer.invoke('draft:stopDemo'),
+  },
+  stats: {
+    getPoolReference: () => ipcRenderer.invoke('stats:getPoolReference'),
   },
   data: {
     getStatus: () => ipcRenderer.invoke('data:getStatus'),

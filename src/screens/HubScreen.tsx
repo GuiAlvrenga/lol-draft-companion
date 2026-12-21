@@ -1,8 +1,9 @@
-import { Plus, Star } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
 import { LANES, TIERS, type Lane, type PoolEntry, type Tier } from '../../shared/types'
 import { AddChampionModal } from '../components/AddChampionModal'
 import { ChampionCard } from '../components/ChampionCard'
+import { LaneIcon } from '../components/LaneIcon'
 import { SettingsPanel } from '../components/SettingsPanel'
 import { useApp } from '../store/appStore'
 
@@ -26,39 +27,33 @@ export function HubScreen() {
   }
 
   return (
-    <div className="flex h-full">
-      <section className="min-w-0 flex-1 overflow-y-auto px-7 py-6">
-        <div className="mb-5 flex flex-wrap items-center gap-3">
-          <div>
-            <h1 className="text-xl font-semibold">Sua Champion Pool</h1>
-            <p className="text-[12.5px] text-muted">
-              {pool.length} campeões · arraste os cards para trocar de tier
-            </p>
+    <div className="flex h-full gap-5 p-5">
+      <section className="min-w-0 flex-1 overflow-y-auto pr-1">
+        <div className="mb-4 rounded-xl border border-border bg-surface/60 px-5 py-4">
+          <div className="mb-3 flex items-baseline gap-3">
+            <h1 className="text-[17px] font-semibold tracking-wide">SUA CHAMPION POOL</h1>
+            <span className="text-[12px] text-muted">{pool.length} campeões · arraste os cards para trocar de tier</span>
           </div>
-
-          <div className="ml-auto flex items-center gap-1 rounded-lg border border-border bg-surface p-1">
-            <LaneButton active={lane === null} onClick={() => setLane(null)}>
-              Todas
-            </LaneButton>
+          <div className="flex flex-wrap items-center gap-2">
             {LANES.map((l) => (
               <LaneButton key={l.id} active={lane === l.id} onClick={() => setLane(lane === l.id ? null : l.id)}>
+                <LaneIcon lane={l.id} />
                 {l.label}
               </LaneButton>
             ))}
+            <button
+              onClick={() => setEditing('new')}
+              disabled={!dataStatus?.championCount}
+              title={dataStatus?.championCount ? undefined : 'Aguardando os dados do patch'}
+              className="ml-auto flex items-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-[13px] font-semibold text-base transition hover:bg-gold-soft disabled:opacity-40"
+            >
+              <Plus size={15} strokeWidth={2.5} />
+              Adicionar Campeão
+            </button>
           </div>
-
-          <button
-            onClick={() => setEditing('new')}
-            disabled={!dataStatus?.championCount}
-            title={dataStatus?.championCount ? undefined : 'Aguardando os dados do patch'}
-            className="flex items-center gap-1.5 rounded-lg bg-gold px-3.5 py-2 text-[13px] font-semibold text-base transition hover:bg-gold-soft disabled:opacity-40"
-          >
-            <Plus size={15} strokeWidth={2.5} />
-            Adicionar Campeão
-          </button>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-4">
           {TIERS.map((t) => {
             const entries = visible.filter((e) => e.tier === t.id)
             return (
@@ -73,44 +68,45 @@ export function HubScreen() {
                   if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTier(null)
                 }}
                 onDrop={(e) => onDrop(e, t.id)}
-                className={`rounded-xl border bg-surface/60 p-4 transition-colors ${
-                  dropTier === t.id ? 'border-gold/60 bg-gold/5' : 'border-border'
-                }`}
+                className={`overflow-hidden rounded-xl border transition-colors ${dropTier === t.id ? 'border-gold/60' : 'border-border'}`}
               >
-                <div className="mb-3 flex items-center gap-2.5">
-                  <TierMark tier={t.id} />
-                  <h2 className="text-[13px] font-semibold">
-                    {t.label} <span className="font-normal text-muted">({t.hint})</span>
-                  </h2>
-                  <span className="text-[12px] tabular-nums text-muted">{entries.length}</span>
-                  <span className="ml-auto text-[11.5px] text-muted">
-                    {t.id === 1 && 'Peso máximo nas recomendações'}
-                    {t.id === 2 && 'Peso intermediário'}
-                    {t.id === 3 && 'Bônus forte só quando a condição se cumpre'}
+                <div className={`flex items-center gap-2.5 border-b border-border px-4 py-2.5 ${t.id === 1 ? 'bg-gold/[0.07]' : 'bg-surface/80'}`}>
+                  <h2 className="text-[13px] font-semibold">TIER {t.id}:</h2>
+                  <span
+                    className={`rounded border px-1.5 py-px text-[11px] font-semibold uppercase ${
+                      t.id === 1 ? 'border-gold/50 bg-gold/10 text-gold' : 'border-border bg-surface-2 text-muted'
+                    }`}
+                  >
+                    {t.hint}
+                  </span>
+                  <span className="text-[12px] text-muted">
+                    {entries.length} {entries.length === 1 ? 'Campeão' : 'Campeões'} • {TIER_SUBTITLE[t.id]}
                   </span>
                 </div>
 
-                {entries.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-border py-6 text-center text-[12.5px] text-muted">
-                    {lane ? 'Nenhum campeão desta rota neste tier.' : 'Arraste um campeão para cá ou use “Adicionar Campeão”.'}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
-                    {entries.map((entry) => (
-                      <ChampionCard
-                        key={entry.championKey}
-                        entry={entry}
-                        champion={championsByKey[entry.championKey]}
-                        onEdit={() => setEditing(entry)}
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(DRAG_TYPE, entry.championKey)
-                          e.dataTransfer.effectAllowed = 'move'
-                        }}
-                        onDrop={(e) => onDrop(e, t.id, entry.championKey)}
-                      />
-                    ))}
-                  </div>
-                )}
+                <div className={`p-3 ${dropTier === t.id ? 'bg-gold/5' : 'bg-surface/40'}`}>
+                  {entries.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border py-5 text-center text-[12.5px] text-muted">
+                      {lane ? 'Nenhum campeão desta rota neste tier.' : 'Arraste um campeão para cá ou use “Adicionar Campeão”.'}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
+                      {entries.map((entry) => (
+                        <ChampionCard
+                          key={entry.championKey}
+                          entry={entry}
+                          champion={championsByKey[entry.championKey]}
+                          onEdit={() => setEditing(entry)}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData(DRAG_TYPE, entry.championKey)
+                            e.dataTransfer.effectAllowed = 'move'
+                          }}
+                          onDrop={(e) => onDrop(e, t.id, entry.championKey)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )
           })}
@@ -119,36 +115,26 @@ export function HubScreen() {
 
       <SettingsPanel />
 
-      {editing && (
-        <AddChampionModal
-          initial={editing === 'new' ? null : editing}
-          defaultLane={lane}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {editing && <AddChampionModal initial={editing === 'new' ? null : editing} defaultLane={lane} onClose={() => setEditing(null)} />}
     </div>
   )
 }
 
-function LaneButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+const TIER_SUBTITLE: Record<Tier, string> = {
+  1: 'Prioridade em Ranqueadas',
+  2: 'Escolhas Seguras',
+  3: 'Counter-picks (bônus só quando a condição se cumpre)',
+}
+
+function LaneButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       onClick={onClick}
-      className={`rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors ${
-        active ? 'bg-gold/15 text-gold' : 'text-muted hover:text-text'
+      className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors ${
+        active ? 'border-gold bg-gold text-base' : 'border-border bg-surface text-muted hover:text-text'
       }`}
     >
       {children}
     </button>
-  )
-}
-
-function TierMark({ tier }: { tier: Tier }) {
-  return (
-    <span className="flex gap-0.5 text-gold">
-      {Array.from({ length: 4 - tier }, (_, i) => (
-        <Star key={i} size={12} fill="currentColor" strokeWidth={0} />
-      ))}
-    </span>
   )
 }

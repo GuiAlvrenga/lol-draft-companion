@@ -1,9 +1,11 @@
 import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron'
 import { join } from 'node:path'
-import type { PoolEntry, Settings } from '../shared/types'
+import type { Lane, PoolEntry, Settings } from '../shared/types'
 import { DataDragon } from './services/dataDragon'
+import { DraftService } from './services/draftService'
 import { LcuClient } from './services/lcuClient'
 import { LocalStore } from './services/localStore'
+import { MatchupStats } from './services/providers/matchupStats'
 
 // Protocolo dd:// serve imagens do Data Dragon com cache local em disco.
 protocol.registerSchemesAsPrivileged([
@@ -14,6 +16,9 @@ let mainWindow: BrowserWindow | null = null
 let store: LocalStore
 let lcu: LcuClient
 let dataDragon: DataDragon
+let matchupStats: MatchupStats
+let draft: DraftService | undefined
+let lastChampionCount = 0
 
 function send(channel: string, payload: unknown): void {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload)
@@ -68,9 +73,20 @@ function registerIpc(): void {
   ipcMain.handle('lcu:getStatus', () => lcu.getStatus())
   ipcMain.handle('lcu:getPersonalStats', () => lcu.getPersonalStats())
 
+  ipcMain.handle('draft:getState', () => draft!.getState())
+  ipcMain.handle('draft:setEnemyLane', (_e, cellId: number, lane: Lane | null) => draft!.setEnemyLane(Number(cellId), lane))
+  ipcMain.handle('draft:startDemo', () => draft!.startDemo())
+  ipcMain.handle('draft:stopDemo', () => draft!.stopDemo())
+  ipcMain.handle('stats:getPoolReference', () => draft!.poolReference())
+
   ipcMain.handle('data:getStatus', () => dataDragon.getStatus())
   ipcMain.handle('data:getChampions', () => dataDragon.getChampions())
-  ipcMain.handle('data:refresh', () => dataDragon.sync(true))
+  ipcMain.handle('data:refresh', async () => {
+    matchupStats.clearMemory()
+    const s = await dataDragon.sync(true)
+    draft?.refresh()
+    return s
+  })
 }
 
 app.whenReady().then(() => {
@@ -80,9 +96,33 @@ app.whenReady().then(() => {
     userData,
     (url) => net.fetch(url),
     () => store.settings.dataCacheTtlHours,
-    (s) => send('data:status', s),
+    (s) => {
+      send('data:status', s)
+      // Os campeões chegaram (ou mudou o patch): o Draft precisa deles para nomes, slugs e Raio-X.
+      if (s.championCount !== lastChampionCount) {
+        lastChampionCount = s.championCount
+        draft?.refresh()
+      }
+    },
   )
-  lcu = new LcuClient(() => store.settings, (s) => send('lcu:status', s))
+  matchupStats = new MatchupStats(
+    join(userData, 'stats'),
+    (url) => net.fetch(url),
+    () => store.settings.statsTier,
+    () => store.settings.dataCacheTtlHours,
+  )
+  draft = new DraftService(
+    matchupStats,
+    () => dataDragon.getChampions(),
+    () => store.get().pool,
+    (s) => send('draft:state', s),
+  )
+  store.onChange(() => draft?.refresh())
+  lcu = new LcuClient(
+    () => store.settings,
+    (s) => send('lcu:status', s),
+    (session) => draft?.setSession(session),
+  )
 
   protocol.handle('dd', async (req) => {
     const url = new URL(req.url)

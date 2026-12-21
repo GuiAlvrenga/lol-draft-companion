@@ -102,6 +102,8 @@ export class LcuClient {
   constructor(
     private readonly getSettings: () => Settings,
     private readonly onStatus: (s: LcuStatus) => void,
+    /** Sessão da Seleção de Campeões (null quando ela termina). */
+    private readonly onChampSelect: (session: unknown | null) => void = () => {},
   ) {}
 
   start(): void {
@@ -162,6 +164,7 @@ export class LcuClient {
       ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-gameflow_v1_gameflow-phase']))
       ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-matchmaking_v1_ready-check']))
       ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-summoner_v1_current-summoner']))
+      ws.send(JSON.stringify([5, 'OnJsonApiEvent_lol-champ-select_v1_session']))
       this.setStatus({ connected: true, error: null })
       void this.refreshInitialState()
     })
@@ -184,6 +187,7 @@ export class LcuClient {
       this.ws = null
       this.creds = null
       this.setStatus({ connected: false, phase: null, summoner: null, latencyMs: null })
+      this.onChampSelect(null)
       this.scheduleRetry()
     }
     ws.on('close', onDown)
@@ -202,6 +206,10 @@ export class LcuClient {
         summoner: summoner ? { gameName: summoner.gameName, tagLine: summoner.tagLine, profileIconId: summoner.profileIconId } : null,
         region: region?.region ?? null,
       })
+      if (phase === 'ChampSelect') {
+        const session = await this.request('GET', '/lol-champ-select/v1/session').catch(() => null)
+        if (session) this.onChampSelect(session)
+      }
       if (phase === 'ReadyCheck') {
         const rc = await this.request<{ state: string; playerResponse: string }>('GET', '/lol-matchmaking/v1/ready-check').catch(() => null)
         if (rc) this.maybeAutoAccept(rc)
@@ -214,6 +222,9 @@ export class LcuClient {
   private handleEvent(uri: string, eventType: string, data: unknown): void {
     if (uri === '/lol-gameflow/v1/gameflow-phase') {
       this.setStatus({ phase: (data as GameflowPhase) ?? null })
+      if (data !== 'ChampSelect') this.onChampSelect(null)
+    } else if (uri === '/lol-champ-select/v1/session') {
+      this.onChampSelect(eventType === 'Delete' ? null : (data ?? null))
     } else if (uri === '/lol-matchmaking/v1/ready-check' && eventType !== 'Delete' && data) {
       this.maybeAutoAccept(data as { state: string; playerResponse: string })
     } else if (uri === '/lol-summoner/v1/current-summoner' && data) {

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { DEFAULT_SETTINGS, type PoolEntry, type Settings, type StoreData } from '../../shared/types'
+import { DEFAULT_SETTINGS, STATS_TIERS, type PoolEntry, type Settings, type StoreData } from '../../shared/types'
 
 /**
  * Persistência local simples em JSON (userData/store.json).
@@ -78,6 +78,7 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     itemSetInShop: Boolean(s.itemSetInShop),
     dataCacheTtlHours: clamp(Number(s.dataCacheTtlHours) || DEFAULT_SETTINGS.dataCacheTtlHours, 1, 24 * 30),
     leagueInstallPath: typeof s.leagueInstallPath === 'string' ? s.leagueInstallPath : DEFAULT_SETTINGS.leagueInstallPath,
+    statsTier: STATS_TIERS.some((t) => t.id === s.statsTier) ? s.statsTier : DEFAULT_SETTINGS.statsTier,
   }
 
   const seen = new Set<string>()

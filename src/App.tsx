@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { TopBar } from './components/TopBar'
 import { HubScreen } from './screens/HubScreen'
-import { PlaceholderScreen } from './screens/PlaceholderScreen'
+import { DraftScreen } from './screens/DraftScreen'
+import { NotesScreen } from './screens/NotesScreen'
 import { useApp } from './store/appStore'
 
 export function App() {
@@ -20,12 +21,9 @@ export function App() {
         ) : screen === 'hub' ? (
           <HubScreen />
         ) : screen === 'draft' ? (
-          <PlaceholderScreen
-            title="Tela de Draft"
-            text="Chega na Fase 2: leitura ao vivo da Seleção de Campeões, troca de Flex, motor de recomendação e classificação de matchups."
-          />
+          <DraftScreen />
         ) : (
-          <PlaceholderScreen title="Notas de Matchup" text="As notas por matchup chegam junto com a Tela de Draft e o Overlay." />
+          <NotesScreen />
         )}
       </main>
     </div>

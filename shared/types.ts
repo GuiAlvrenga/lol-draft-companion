@@ -69,7 +69,18 @@ export interface Settings {
   dataCacheTtlHours: number
   /** Pasta de instalação do LoL, usada se o cliente não for encontrado pelo processo. */
   leagueInstallPath: string
+  /** Faixa de elo das estatísticas agregadas (Lolalytics). */
+  statsTier: StatsTier
 }
+
+export type StatsTier = 'platinum_plus' | 'emerald_plus' | 'diamond_plus' | 'master_plus'
+
+export const STATS_TIERS: { id: StatsTier; label: string }[] = [
+  { id: 'platinum_plus', label: 'Platina+' },
+  { id: 'emerald_plus', label: 'Esmeralda+' },
+  { id: 'diamond_plus', label: 'Diamante+' },
+  { id: 'master_plus', label: 'Mestre+' },
+]
 
 export const DEFAULT_SETTINGS: Settings = {
   overlayShortcut: 'Ctrl+X',
@@ -80,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   itemSetInShop: false,
   dataCacheTtlHours: 24,
   leagueInstallPath: 'C:\\Riot Games\\League of Legends',
+  statsTier: 'emerald_plus',
 }
 
 export interface StoreData {
@@ -144,6 +156,103 @@ export interface PersonalStats {
   [championKey: string]: { games: number; wins: number }
 }
 
+// ---------------------------------------------------------------------------
+// Draft (Fase 2)
+
+/** Veredito da matchup de lane, pelas faixas de win rate da spec (5.1). */
+export type MatchupVerdict = 'ALLY' | 'SKILL' | 'ENEMY' | 'UNKNOWN'
+
+export interface MatchupInfo {
+  lane: Lane
+  allyKey: string | null
+  enemyKey: string | null
+  /** Win rate do campeão aliado na matchup, ajustado à média do elo (50% = equilibrado). */
+  wr: number | null
+  games: number
+  verdict: MatchupVerdict
+}
+
+export interface DraftSlot {
+  cellId: number
+  championKey: string | null
+  /** true quando o campeão ainda é só hover (não travado). */
+  hover: boolean
+  lane: Lane | null
+  /** Rota definida manualmente (Flex) em vez de inferida. */
+  laneFromOverride: boolean
+  /** Rota veio do cliente (fila ranqueada/draft), não de inferência. */
+  laneFromClient: boolean
+  isMe: boolean
+  isLaneOpponent: boolean
+  name: string | null
+}
+
+export interface CompXray {
+  champions: number
+  /** Percentuais 0-100. */
+  ad: number
+  ap: number
+  cc: number
+  frontline: number
+  lateGame: number
+  style: string
+  alerts: string[]
+}
+
+export interface ScoreBreakdown {
+  /** Componentes 0-100 (null = sem dados). */
+  comp: number | null
+  vsTeam: number | null
+  lane: number | null
+  meta: number | null
+  /** Vantagem média contra os inimigos revelados, em pontos percentuais. */
+  vsTeamDelta: number | null
+  /** Win rate ajustado contra o oponente de lane, quando conhecido. */
+  laneWr: number | null
+  laneGames: number
+  /** Ajuste pelo tier pessoal (só na aba Sua Pool). */
+  tierBonus: number
+}
+
+export interface Recommendation {
+  championKey: string
+  score: number
+  breakdown: ScoreBreakdown
+  tier: Tier | null
+  /** Motivos curtos exibidos no card (ex.: "Time precisa de AP"). */
+  reasons: string[]
+  /** Condição do Tier 3 cumprida (ou não). */
+  conditionMet: boolean | null
+}
+
+export interface BanSuggestion {
+  championKey: string
+  reason: string
+}
+
+export interface DraftState {
+  active: boolean
+  demo: boolean
+  phaseLabel: string
+  /** Momento (epoch ms) em que acaba o timer atual. */
+  timerEndsAt: number | null
+  myLane: Lane | null
+  myChampionKey: string | null
+  allies: DraftSlot[]
+  enemies: DraftSlot[]
+  allyBans: string[]
+  enemyBans: string[]
+  matchups: MatchupInfo[]
+  focus: MatchupInfo | null
+  pool: Recommendation[]
+  meta: Recommendation[]
+  bans: BanSuggestion[]
+  xray: { ally: CompXray; enemy: CompXray }
+  loadingStats: boolean
+  statsError: string | null
+  updatedAt: number
+}
+
 export interface CompanionApi {
   window: {
     minimize(): void
@@ -160,6 +269,18 @@ export interface CompanionApi {
     getStatus(): Promise<LcuStatus>
     onStatus(cb: (status: LcuStatus) => void): () => void
     getPersonalStats(): Promise<PersonalStats>
+  }
+  draft: {
+    getState(): Promise<DraftState | null>
+    onState(cb: (state: DraftState | null) => void): () => void
+    /** Define a rota de um inimigo manualmente (Flex). `null` volta para a inferência. */
+    setEnemyLane(cellId: number, lane: Lane | null): Promise<void>
+    startDemo(): Promise<void>
+    stopDemo(): Promise<void>
+  }
+  stats: {
+    /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */
+    getPoolReference(): Promise<Record<string, { lane: Lane; wr: number; games: number }>>
   }
   data: {
     getStatus(): Promise<DataStatus>

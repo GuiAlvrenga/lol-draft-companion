@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type {
   ChampionSummary,
   DataStatus,
+  DraftState,
+  Lane,
   LcuStatus,
   PersonalStats,
   PoolEntry,
@@ -21,6 +23,8 @@ interface AppState {
   lcu: LcuStatus | null
   dataStatus: DataStatus | null
   personal: PersonalStats
+  draft: DraftState | null
+  poolRef: Record<string, { lane: Lane; wr: number; games: number }>
 
   init(): Promise<void>
   setScreen(s: Screen): void
@@ -30,6 +34,8 @@ interface AppState {
   updateSettings(patch: Partial<Settings>): Promise<void>
   refreshData(): Promise<void>
   loadPersonalStats(): Promise<void>
+  loadPoolRef(): Promise<void>
+  setNote(key: string, text: string): Promise<void>
 }
 
 const api = () => window.companion
@@ -47,15 +53,28 @@ export const useApp = create<AppState>((set, get) => ({
   lcu: null,
   dataStatus: null,
   personal: {},
+  draft: null,
+  poolRef: {},
 
   async init() {
-    const [data, lcu, dataStatus, champions] = await Promise.all([
+    const [data, lcu, dataStatus, champions, draft] = await Promise.all([
       api().store.get(),
       api().lcu.getStatus(),
       api().data.getStatus(),
       api().data.getChampions(),
+      api().draft.getState(),
     ])
-    set({ data, lcu, dataStatus, champions, championsByKey: indexChampions(champions), ready: true })
+    set({ data, lcu, dataStatus, champions, championsByKey: indexChampions(champions), draft, ready: true })
+    if (draft?.active) set({ screen: 'draft' })
+
+    // Troca de tela automática conforme a fase: Seleção de Campeões -> Draft; saiu dela -> Hub.
+    api().draft.onState((d) => {
+      const prev = get().draft
+      set({ draft: d })
+      if (d?.active && !prev?.active) set({ screen: 'draft' })
+      if (!d && prev?.active && !prev.demo && get().screen === 'draft') set({ screen: 'hub' })
+    })
+    void get().loadPoolRef()
 
     api().lcu.onStatus((s) => {
       const wasConnected = get().lcu?.connected
@@ -70,6 +89,7 @@ export const useApp = create<AppState>((set, get) => ({
       if (s.version && (s.version !== prevVersion || get().champions.length === 0)) {
         const list = await api().data.getChampions()
         set({ champions: list, championsByKey: indexChampions(list) })
+        void get().loadPoolRef()
       }
     })
     if (lcu.connected) void get().loadPersonalStats()
@@ -86,6 +106,7 @@ export const useApp = create<AppState>((set, get) => ({
     const pool = exists ? data.pool.map((e) => (e.championKey === entry.championKey ? entry : e)) : [...data.pool, entry]
     set({ data: { ...data, pool } })
     await api().store.setPool(pool)
+    if (!exists) void get().loadPoolRef()
   },
 
   async removeEntry(championKey) {
@@ -111,6 +132,25 @@ export const useApp = create<AppState>((set, get) => ({
     set({ data: { ...data, settings: { ...data.settings, ...patch } } })
     const settings = await api().store.setSettings(patch)
     set({ data: { ...get().data!, settings } })
+    if (patch.statsTier) void get().loadPoolRef()
+  },
+
+  async setNote(key, text) {
+    const data = get().data
+    if (!data) return
+    const matchupNotes = { ...data.matchupNotes }
+    if (text.trim()) matchupNotes[key] = text
+    else delete matchupNotes[key]
+    set({ data: { ...data, matchupNotes } })
+    await api().store.setNote(key, text)
+  },
+
+  async loadPoolRef() {
+    try {
+      set({ poolRef: await api().stats.getPoolReference() })
+    } catch {
+      // sem estatísticas: o card mostra "—"
+    }
   },
 
   async refreshData() {

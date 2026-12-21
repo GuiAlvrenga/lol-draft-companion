@@ -1,8 +1,9 @@
-import { Database, Keyboard, RefreshCw, Zap } from 'lucide-react'
+import { BarChart3, Database, Keyboard, RefreshCw, SlidersHorizontal, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatBytes, timeAgo } from '../lib/dd'
 import { toAccelerator } from '../lib/accelerator'
 import { useApp } from '../store/appStore'
+import { STATS_TIERS, type StatsTier } from '../../shared/types'
 import { Badge, SectionTitle, Toggle } from './ui'
 
 export function SettingsPanel() {
@@ -26,10 +27,12 @@ export function SettingsPanel() {
   }, [recording, updateSettings])
 
   return (
-    <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-surface/40 px-5 py-6">
-      <h2 className="mb-5 text-[15px] font-semibold">Configurações & Dados</h2>
+    <aside className="w-[340px] shrink-0 overflow-y-auto rounded-xl border border-border bg-surface/60">
+      <h2 className="flex items-center gap-2.5 border-b border-border px-5 py-4 text-[15px] font-semibold tracking-wide">
+        <SlidersHorizontal size={17} className="text-muted" /> CONFIGURAÇÕES & DADOS
+      </h2>
 
-      <div className="space-y-6">
+      <div className="space-y-4 p-4 [&>section]:rounded-lg [&>section]:border [&>section]:border-border [&>section]:bg-base/40 [&>section]:p-4">
         <section>
           <SectionTitle icon={<Keyboard size={13} />}>Overlay</SectionTitle>
           <Row label="Atalho global" hint="Mostra/oculta o overlay durante a partida">
@@ -82,15 +85,17 @@ export function SettingsPanel() {
 
         <section>
           <SectionTitle icon={<Database size={13} />}>Dados & Patch</SectionTitle>
+          <div className="mb-3 flex items-center gap-2 text-[13px]">
+            Patch Atual: <span className="font-semibold text-gold">{dataStatus?.version?.split('.').slice(0, 2).join('.') ?? '—'}</span>
+            <span className="text-muted">•</span>
+            {dataStatus?.syncing ? 'Sincronizando…' : dataStatus?.error ? 'Cache com aviso' : dataStatus?.version ? 'Cache OK' : 'Sem cache'}
+            <span className={`h-2 w-2 rounded-full ${dataStatus?.error ? 'bg-negative' : dataStatus?.version ? 'bg-positive' : 'bg-muted/50'}`} />
+          </div>
           <div className="rounded-lg border border-border bg-surface p-3 text-[12.5px] tabular-nums">
-            <Stat label="Patch sincronizado" value={dataStatus?.version ?? '—'} gold />
+            <Stat label="Versão completa" value={dataStatus?.version ?? '—'} />
             <Stat label="Última sincronização" value={timeAgo(dataStatus?.lastSync ?? null)} />
             <Stat label="Campeões / Itens" value={`${dataStatus?.championCount ?? 0} / ${dataStatus?.itemCount ?? 0}`} />
             <Stat label="Cache em disco" value={formatBytes(dataStatus?.cacheBytes ?? 0)} />
-            <Stat
-              label="Status do cache"
-              value={dataStatus?.syncing ? 'Sincronizando…' : dataStatus?.error ? 'Com aviso' : dataStatus?.version ? 'Em dia' : 'Vazio'}
-            />
             {dataStatus?.error && <p className="mt-2 text-[11.5px] leading-snug text-negative/90">{dataStatus.error}</p>}
           </div>
 
@@ -116,6 +121,26 @@ export function SettingsPanel() {
             <RefreshCw size={14} className={dataStatus?.syncing ? 'animate-spin' : ''} />
             Atualizar Dados do Patch
           </button>
+        </section>
+
+        <section>
+          <SectionTitle icon={<BarChart3 size={13} />}>Estatísticas</SectionTitle>
+          <Row label="Elo das estatísticas" hint="Win rates de matchup e sinergia (Lolalytics)">
+            <select
+              value={settings.statsTier}
+              onChange={(e) => updateSettings({ statsTier: e.target.value as StatsTier })}
+              className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] outline-none"
+            >
+              {STATS_TIERS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <p className="mt-1 text-[11.5px] leading-snug text-muted/80">
+            Os win rates são ajustados à média do elo, então 50% significa equilibrado (no site eles aparecem cerca de 1,5 ponto acima).
+          </p>
         </section>
 
         <section>
