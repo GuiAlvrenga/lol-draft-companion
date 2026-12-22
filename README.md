@@ -66,6 +66,18 @@ npm run dist
 
 Dica: o overlay exige o jogo em **Modo Janela Sem Bordas**.
 
+## Se o Windows bloquear o app (Controle Inteligente de Aplicativos)
+
+O `.exe` gerado pelo `npm run dist` não tem assinatura digital, e o Controle Inteligente de Aplicativos pode bloqueá-lo. Nesse caso, use o Electron oficial que o `npm install` baixa (o mesmo que roda no `npm run dev`):
+
+```bash
+npm install
+npm run build
+npm run atalho     # cria o atalho "LoL Draft Companion" na Área de Trabalho e no Menu Iniciar
+```
+
+O atalho abre o app sem janela do cmd. Depois de atualizar o código, rode `npm install` e `npm run build` de novo; o atalho continua valendo.
+
 ## Como atualizar uma versão já instalada
 
 1. Baixe o código novo: `git pull` na pasta, ou baixe o ZIP de novo no GitHub e extraia por cima (fora do OneDrive).

@@ -14,7 +14,8 @@
     "test": "vitest run",
     "dist": "electron-vite build && electron-builder --win",
     "predev": "node node_modules/electron/install.js",
-    "prepreview": "node node_modules/electron/install.js"
+    "prepreview": "node node_modules/electron/install.js",
+    "atalho": "node scripts/criar-atalho.mjs"
   },
   "build": {
     "appId": "local.gui.lol-draft-companion",
