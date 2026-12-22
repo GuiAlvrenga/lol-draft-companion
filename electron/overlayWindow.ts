@@ -59,6 +59,7 @@ export class OverlayWindow {
 
   setMode(mode: OverlayMode): void {
     this.mode = mode
+    this.keepOnTop(mode !== 'hidden')
     if (mode === 'hidden') {
       this.win?.hide()
     } else {
@@ -78,6 +79,23 @@ export class OverlayWindow {
       this.log(`overlay ${mode} em ${JSON.stringify(win.getBounds())}`)
     }
     this.onModeChange(mode)
+  }
+
+  /**
+   * O jogo, ao ganhar foco, pode passar na frente de janelas "sempre no topo".
+   * Enquanto o overlay está visível, reafirma a posição no topo a cada segundo.
+   */
+  private topTimer: NodeJS.Timeout | null = null
+  private keepOnTop(on: boolean): void {
+    if (this.topTimer) clearInterval(this.topTimer)
+    this.topTimer = null
+    if (!on) return
+    this.topTimer = setInterval(() => {
+      const w = this.win
+      if (!w || w.isDestroyed() || !w.isVisible()) return
+      w.setAlwaysOnTop(true, 'screen-saver', 1)
+      w.moveTop()
+    }, 1000)
   }
 
   /** O mouse está sobre uma área clicável do painel. */
@@ -107,6 +125,7 @@ export class OverlayWindow {
   }
 
   destroy(): void {
+    this.keepOnTop(false)
     this.unregisterShortcut()
     this.win?.destroy()
     this.win = null
@@ -115,7 +134,12 @@ export class OverlayWindow {
   private registerShortcut(): void {
     const accel = this.getShortcut()
     try {
-      this.shortcutOk = !!accel && globalShortcut.register(accel, () => this.toggle())
+      this.shortcutOk =
+        !!accel &&
+        globalShortcut.register(accel, () => {
+          this.log(`atalho ${accel} pressionado`)
+          this.toggle()
+        })
       if (this.shortcutOk) this.shortcut = accel
     } catch (e) {
       this.shortcutOk = false
