@@ -183,6 +183,20 @@ export function SettingsPanel() {
           <Row label="Auto-importar Runas">
             <Toggle label="Auto-importar Runas" checked={settings.autoImportRunes} onChange={(v) => updateSettings({ autoImportRunes: v })} />
           </Row>
+          <Row label="Flash sempre no">
+            <div className="flex overflow-hidden rounded-md border border-border text-[12px]">
+              {(['D', 'F'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => updateSettings({ flashKey: k })}
+                  className={`px-3 py-1 ${settings.flashKey === k ? 'bg-gold text-base font-semibold' : 'text-muted hover:text-text'}`}
+                >
+                  {k}
+                </button>
+              ))}
+            </div>
+          </Row>
           <Row label="Item Set na Loja">
             <Toggle label="Item Set na Loja" checked={settings.itemSetInShop} onChange={(v) => updateSettings({ itemSetInShop: v })} />
           </Row>

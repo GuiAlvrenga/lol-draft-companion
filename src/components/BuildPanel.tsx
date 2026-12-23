@@ -1,6 +1,7 @@
 import { BarChart3, ChevronDown, ChevronUp, Download, Loader2, Shield, Star, Swords, TrendingUp, Trophy } from 'lucide-react'
 import { useState } from 'react'
 import type { ImportResult, OtpPlayer } from '../../shared/types'
+import { orderSpells } from '../../shared/types'
 import { useApp } from '../store/appStore'
 import { ItemIcon, itemRole, RunesRow, SkillGrid, SpellIcon, tierPt } from './build'
 
@@ -10,6 +11,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
   const selected = useApp((s) => s.selectedPlayer)
   const selectPlayer = useApp((s) => s.selectPlayer)
   const sd = useApp((s) => s.staticData)
+  const flashKey = useApp((s) => s.data?.settings.flashKey ?? 'D')
   const champs = useApp((s) => s.championsByKey)
   const connected = useApp((s) => s.lcu?.connected ?? false)
   const [importing, setImporting] = useState(false)
@@ -78,7 +80,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
                 {build.runes ? <RunesRow page={build.runes} sd={sd} /> : <span className="text-[12px] text-muted">Sem runas</span>}
                 {build.spells && (
                   <div className="flex gap-2">
-                    {build.spells.map((s, i) => (
+                    {orderSpells(build.spells, flashKey).map((s, i) => (
                       <div key={s} className="flex flex-col items-center gap-0.5">
                         <SpellIcon id={s} sd={sd} size={34} />
                         <span className="text-[10px] text-muted">{i === 0 ? 'D' : 'F'}</span>

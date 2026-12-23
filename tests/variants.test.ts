@@ -55,3 +55,13 @@ describe('buildVariants', () => {
     expect([...best!.build!.coreItems, ...best!.build!.situational]).toContain(3157)
   })
 })
+
+import { orderSpells } from '../shared/types'
+describe('Flash na tecla certa', () => {
+  it('coloca o Flash no D ou no F', () => {
+    expect(orderSpells([4, 12], 'D')).toEqual([4, 12])
+    expect(orderSpells([12, 4], 'D')).toEqual([4, 12])
+    expect(orderSpells([4, 14], 'F')).toEqual([14, 4])
+    expect(orderSpells([11, 6], 'D')).toEqual([11, 6])
+  })
+})

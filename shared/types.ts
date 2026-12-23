@@ -91,6 +91,8 @@ export interface Settings {
   overlayPositions: Partial<Record<'full' | 'compact', { x: number; y: number }>>
   /** Meta de CS por minuto. */
   csTarget: number
+  /** Tecla do Flash: o app sempre coloca o Flash nela ao importar. */
+  flashKey: 'D' | 'F'
 }
 
 export type OverlayBlockId =
@@ -168,6 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayBlocks: DEFAULT_OVERLAY_BLOCKS,
   overlayPositions: {},
   csTarget: 7,
+  flashKey: 'D',
 }
 
 export interface StoreData {
@@ -615,4 +618,15 @@ export interface CompanionApi {
     getStatic(): Promise<StaticData | null>
     refresh(): Promise<DataStatus>
   }
+}
+
+/** ID do Flash no Data Dragon. */
+export const FLASH_ID = 4
+
+/** Ordena os feitiços [D, F] para o Flash ficar na tecla escolhida. */
+export function orderSpells(spells: [number, number], flashKey: 'D' | 'F'): [number, number] {
+  const [a, b] = spells
+  if (a === FLASH_ID && flashKey === 'F') return [b, a]
+  if (b === FLASH_ID && flashKey === 'D') return [b, a]
+  return [a, b]
 }

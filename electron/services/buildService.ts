@@ -1,4 +1,5 @@
 import type { ChampionBuilds, ChampionSummary, DraftState, FavoriteBuild, ImportResult, Lane, OtpBuild, OtpPlayer, Settings, StaticData } from '../../shared/types'
+import { orderSpells } from '../../shared/types'
 import { assembleBuilds } from './buildVariants'
 import type { OtpBuilds } from './providers/otpBuilds'
 
@@ -175,8 +176,9 @@ export class BuildService {
     }
     if (build.spells) {
       // Só funciona durante a Seleção de Campeões; fora dela o cliente recusa.
+      const [d, f] = orderSpells(build.spells, this.getSettings().flashKey)
       await this.lcu
-        .setSpells(build.spells[0], build.spells[1])
+        .setSpells(d, f)
         .then(() => applied.push('Feitiços'))
         .catch(() => undefined)
     }
