@@ -524,6 +524,15 @@ export interface ObjectiveCount {
   inhibs: number
 }
 
+export interface UpdateStatus {
+  current: string
+  latest: string | null
+  state: 'idle' | 'checking' | 'upToDate' | 'downloading' | 'ready' | 'error'
+  progress: number
+  error: string | null
+  notes: string | null
+}
+
 export interface GameStatus {
   inGame: boolean
   shortcut: string
@@ -591,6 +600,13 @@ export interface CompanionApi {
   stats: {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */
     getPoolReference(): Promise<Record<string, { lane: Lane; wr: number; games: number }>>
+  }
+  updates: {
+    getStatus(): Promise<UpdateStatus>
+    onStatus(cb: (s: UpdateStatus) => void): () => void
+    check(): Promise<UpdateStatus>
+    /** Reinicia o app na versão nova. */
+    restart(): Promise<void>
   }
   data: {
     getStatus(): Promise<DataStatus>

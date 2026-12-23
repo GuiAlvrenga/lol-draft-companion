@@ -1,9 +1,9 @@
-import { BarChart3, Database, Keyboard, LayoutGrid, RefreshCw, SlidersHorizontal, Trash2, Zap } from 'lucide-react'
+import { BarChart3, CloudDownload, Database, Keyboard, LayoutGrid, RefreshCw, SlidersHorizontal, Trash2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatBytes, timeAgo } from '../lib/dd'
 import { toAccelerator } from '../lib/accelerator'
 import { useApp } from '../store/appStore'
-import { OVERLAY_BLOCKS, STATS_TIERS, type Settings, type StatsTier } from '../../shared/types'
+import { OVERLAY_BLOCKS, STATS_TIERS, type Settings, type StatsTier, type UpdateStatus } from '../../shared/types'
 import { SectionTitle, Toggle } from './ui'
 
 export function SettingsPanel() {
@@ -188,6 +188,8 @@ export function SettingsPanel() {
           </Row>
         </section>
 
+        <UpdatesSection />
+
         <section>
           <SectionTitle icon={<Database size={13} />}>Dados & Patch</SectionTitle>
           <div className="mb-3 flex items-center gap-2 text-[13px]">
@@ -281,5 +283,49 @@ function Stat({ label, value, gold }: { label: string; value: string; gold?: boo
       <span className="text-muted">{label}</span>
       <span className={gold ? 'font-semibold text-gold' : 'text-text'}>{value}</span>
     </div>
+  )
+}
+
+function UpdatesSection() {
+  const [st, setSt] = useState<UpdateStatus | null>(null)
+  useEffect(() => {
+    void window.companion.updates.getStatus().then(setSt)
+    return window.companion.updates.onStatus(setSt)
+  }, [])
+  if (!st) return null
+  const label: Record<UpdateStatus['state'], string> = {
+    idle: 'Procura sozinho ao abrir e a cada 6 h',
+    checking: 'Procurando…',
+    upToDate: 'Você está na versão mais nova',
+    downloading: `Baixando ${st.latest} (${Math.round(st.progress * 100)}%)…`,
+    ready: `Versão ${st.latest} pronta para usar`,
+    error: st.error ?? 'Erro',
+  }
+  return (
+    <section>
+      <SectionTitle icon={<CloudDownload size={13} />}>Atualizações do App</SectionTitle>
+      <div className="mb-2 text-[13px]">
+        Versão atual: <span className="font-semibold text-gold">{st.current}</span>
+      </div>
+      <p className={`mb-3 text-[11.5px] ${st.state === 'error' ? 'text-negative' : st.state === 'ready' ? 'text-positive' : 'text-muted'}`}>{label[st.state]}</p>
+      {st.state === 'ready' ? (
+        <button
+          type="button"
+          onClick={() => void window.companion.updates.restart()}
+          className="w-full rounded-lg bg-positive/90 px-3 py-2 text-[13px] font-semibold text-base hover:brightness-110"
+        >
+          Reiniciar e atualizar
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={st.state === 'checking' || st.state === 'downloading'}
+          onClick={() => void window.companion.updates.check()}
+          className="w-full rounded-lg border border-border px-3 py-2 text-[13px] hover:border-gold/50 disabled:opacity-50"
+        >
+          Procurar atualização
+        </button>
+      )}
+    </section>
   )
 }

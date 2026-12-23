@@ -45,6 +45,23 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.1.0
+
+- **Builds:** até 10 Monos por campeão, mais a **build mais popular** (junta o que os Monos mais usam) e a de **maior WR**. Cada card diz quem é: **Mono** (60%+ das partidas no campeão), **Main** (30%+) ou **Especialista**, com servidor, elo, partidas, WR e tag de streamer/pro.
+- **Build contra o time inimigo:** a build que mais tem o que a comp pede (armadura, RM, anticura, penetração) ganha a etiqueta "Melhor vs …".
+- **Favoritas:** a estrela salva a build como sua para aquele campeão; ela aparece primeiro e é a que o auto-import usa.
+- **Overlay:**
+  - abre sozinho quando a partida começa (compacto por padrão), em cima à esquerda, ao lado dos objetivos;
+  - arraste pela alça ⠿ e mude o tamanho com − e +; ele lembra a posição;
+  - faixa fina com próximo item, ouro que falta, próxima skill e CS/min, que acende quando dá para comprar;
+  - você vs. seu oponente de lane, ouro em itens por time e por rota, resistências inimigas, objetivos;
+  - aviso quando um inimigo fecha item (desligado por padrão);
+  - layout por momento (lane no começo, itens e ameaças depois de 14 min);
+  - opacidade, modo fantasma (o clique passa para o jogo), esconder ou só mostrar quando você morre;
+  - escolha de blocos e **perfis por campeão** ("Salvar layout" no topo durante a partida).
+- **Histórico:** resumo da partida ao terminar, WR por campeão e por matchup, meta de CS/min.
+- **Atualização automática** (veja abaixo).
+
 ## Como rodar (Windows)
 
 Requisitos: [Node.js 22+](https://nodejs.org) e o LoL instalado.
@@ -78,11 +95,14 @@ npm run atalho     # cria o atalho "LoL Draft Companion" na Área de Trabalho e 
 
 O atalho abre o app sem janela do cmd. Depois de atualizar o código, rode `npm install` e `npm run build` de novo; o atalho continua valendo.
 
-## Como atualizar uma versão já instalada
+## Atualização automática (a partir da 1.1.0)
 
-1. Baixe o código novo: `git pull` na pasta, ou baixe o ZIP de novo no GitHub e extraia por cima (fora do OneDrive).
-2. Na pasta, rode `npm install` e depois `npm run dist`.
-3. Feche o app e rode o novo `release\LoL Draft Companion Setup <versão>.exe`. Ele atualiza por cima e mantém pool, notas e configurações (ficam em `%APPDATA%`).
+O app procura versão nova ao abrir e a cada 6 horas. Quando acha, baixa sozinho e mostra **"Versão X pronta • Reiniciar"** no topo (também em Configurações → Atualizações do App). Um clique reinicia já na versão nova.
+
+- Só baixa os arquivos do próprio app (JavaScript, HTML e imagens) do branch `release` deste repositório, conferindo o hash de cada um. Nenhum `.exe` novo, então o Controle Inteligente de Aplicativos não bloqueia.
+- O branch `release` é publicado pelo GitHub Actions a cada push no `main` (`.github/workflows/release.yml`). Precisa do repositório público para o app baixar sem senha.
+- As versões baixadas ficam em `%APPDATA%/LoL Draft Companion/updates/`. Apagar essa pasta volta para a versão que veio com o código.
+- Se uma versão nova trouxer dependência nova (raro), aí sim é preciso baixar o ZIP e rodar `npm install` e `npm run build` de novo.
 
 ## Outros comandos
 

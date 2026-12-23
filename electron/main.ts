@@ -12,6 +12,7 @@ import { LocalStore } from './services/localStore'
 import { OverlayService } from './services/overlayService'
 import { MatchupStats } from './services/providers/matchupStats'
 import { OtpBuilds } from './services/providers/otpBuilds'
+import { runningVersion, Updater } from './services/updater'
 
 // Protocolo dd:// serve imagens do Data Dragon com cache local em disco.
 protocol.registerSchemesAsPrivileged([
@@ -29,6 +30,7 @@ let overlay: OverlayService
 let overlayWindow: OverlayWindow
 let lastChampionCount = 0
 let lastShortcut = ''
+let updater: Updater
 
 // Só uma instância (o atalho global e a conexão com o cliente não podem duplicar).
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -136,6 +138,12 @@ function registerIpc(): void {
     if (p) store.setFavorite(p.championKey, p.fav)
   })
   ipcMain.handle('store:clearHistory', () => store.clearHistory())
+  ipcMain.handle('updates:getStatus', () => updater.getStatus())
+  ipcMain.handle('updates:check', () => updater.check())
+  ipcMain.handle('updates:restart', () => {
+    app.relaunch()
+    app.exit(0)
+  })
   ipcMain.handle('overlay:zoom', (_e, delta: number) => {
     const next = Math.round((store.settings.overlayScale + (Number(delta) > 0 ? 0.1 : -0.1)) * 10) / 10
     store.setSettings({ overlayScale: next })
@@ -186,8 +194,10 @@ function registerIpc(): void {
   })
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const userData = app.getPath('userData')
+  const version = await runningVersion(import.meta.dirname, app.getVersion())
+  updater = new Updater(userData, version, (url) => net.fetch(url, { cache: 'no-store' }), (s) => send('updates:status', s), log)
   store = new LocalStore(userData)
   dataDragon = new DataDragon(
     userData,
@@ -302,6 +312,7 @@ app.whenReady().then(() => {
   lcu.start()
   overlay.start()
   void dataDragon.sync()
+  if (!process.env.ELECTRON_RENDERER_URL) updater.start()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
@@ -309,6 +320,7 @@ app.whenReady().then(() => {
 })
 
 app.on('will-quit', () => {
+  updater?.stop()
   overlay?.stop()
   overlayWindow?.destroy()
 })

@@ -6,7 +6,12 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   main: {
     build: {
-      rollupOptions: { input: { main: resolve(__dirname, 'electron/main.ts') } },
+      // Tudo dentro do bundle (inclusive o ws): a atualização automática troca só a pasta out/.
+      externalizeDeps: { exclude: ['ws'] },
+      rollupOptions: {
+        input: { main: resolve(__dirname, 'electron/main.ts') },
+        external: ['bufferutil', 'utf-8-validate'],
+      },
     },
   },
   preload: {

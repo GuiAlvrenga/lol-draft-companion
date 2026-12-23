@@ -257,7 +257,7 @@ function FullPanel({
 
       <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
         {/* Coluna esquerda */}
-        <div className="flex min-h-0 flex-col gap-3 overflow-hidden px-4 py-3">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
           {blocks.build && (
             <Section icon={<Hammer size={13} />} title="Build Core & Inicial">
               {build ? (
@@ -345,7 +345,7 @@ function FullPanel({
         </div>
 
         {/* Coluna direita */}
-        <div className="flex min-h-0 flex-col gap-3 overflow-hidden px-4 py-3">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
           {blocks.radar && (
             <Section icon={<Crosshair size={13} />} title="Radar de Ameaças (ao vivo)">
               <div className="flex flex-col gap-1.5">

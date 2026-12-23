@@ -1,6 +1,6 @@
-import { Ghost, Gamepad2, LayoutTemplate, Minus, Square, X } from 'lucide-react'
+import { Download, Ghost, Gamepad2, LayoutTemplate, Minus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { GameStatus } from '../../shared/types'
+import type { GameStatus, UpdateStatus } from '../../shared/types'
 import { useApp, type Screen } from '../store/appStore'
 import { Toggle } from './ui'
 
@@ -48,6 +48,7 @@ export function TopBar() {
       </span>
 
       <GameChip />
+      <UpdateChip />
 
       {screen === 'draft' && data && (
         <label className="no-drag absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-[13px] font-medium">
@@ -143,5 +144,25 @@ function GameChip() {
         <LayoutTemplate size={12} /> {saved ? 'Salvo!' : 'Salvar layout'}
       </button>
     </div>
+  )
+}
+
+/** Aparece quando uma versão nova já foi baixada: um clique reinicia o app nela. */
+function UpdateChip() {
+  const [st, setSt] = useState<UpdateStatus | null>(null)
+  useEffect(() => {
+    void window.companion.updates.getStatus().then(setSt)
+    return window.companion.updates.onStatus(setSt)
+  }, [])
+  if (st?.state !== 'ready') return null
+  return (
+    <button
+      type="button"
+      onClick={() => void window.companion.updates.restart()}
+      className="no-drag flex items-center gap-1.5 rounded-md border border-positive/40 bg-positive/10 px-2 py-1 text-[11.5px] text-positive hover:brightness-125"
+      title="A versão nova já foi baixada. Reinicie para usar."
+    >
+      <Download size={13} /> Versão {st.latest} pronta • Reiniciar
+    </button>
   )
 }

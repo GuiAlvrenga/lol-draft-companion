@@ -3,7 +3,12 @@ import type { ChampionSummary, OtpBuild, OverlayState, StaticData } from '../sha
 import { OverlayService } from '../electron/services/overlayService'
 import {
   buildThreats,
+  buyAlert,
   championIdFromRaw,
+  enemyResists,
+  newEnemyItems,
+  objectives,
+  teamGold,
   findMe,
   powerSpikeLine,
   profileOf,
@@ -198,5 +203,50 @@ describe('OverlayService', () => {
     const { svc, games } = setup({ allGameData: async () => ({ ...game, gameData: { mapNumber: 12 } }) })
     await svc.refresh()
     expect(games).toEqual([])
+  })
+})
+
+describe('extras do overlay', () => {
+  const me = game.allPlayers![0]
+  it('soma o ouro em itens por time e por rota', () => {
+    const g = teamGold(game, me, sd)
+    expect(g.ally).toBe(400 + 1100 + 2900 + 3450)
+    expect(g.enemy).toBe(400 + 2900 + 2900 + 3000 + 1100 + 2800 + 2700)
+    expect(g.lanes.find((l) => l.lane === 'MIDDLE')).toEqual({ lane: 'MIDDLE', ally: 4400, enemy: 3300 })
+  })
+
+  it('mostra quem fez resistência mágica', () => {
+    const r = enemyResists(game, me, champs, sd)
+    expect(r.mr).toEqual([{ name: 'Ornn', count: 2 }])
+    expect(r.armor).toEqual([])
+  })
+
+  it('conta objetivos pelos eventos', () => {
+    const g: LiveGameData = { ...game, events: { Events: [
+      { EventID: 0, EventTime: 0, EventName: 'DragonKill', DragonType: 'Fire', KillerName: 'Azir' },
+      { EventID: 0, EventTime: 0, EventName: 'DragonKill', DragonType: 'Water', KillerName: 'Viego' },
+      { EventID: 0, EventTime: 0, EventName: 'TurretKilled', TurretKilled: 'Turret_T2_C_05_A', KillerName: 'Azir' },
+      { EventID: 0, EventTime: 0, EventName: 'TurretKilled', TurretKilled: 'Turret_T1_L_03_A', KillerName: 'Minion' },
+      { EventID: 0, EventTime: 0, EventName: 'HordeKill', KillerName: 'Viego' },
+    ] } }
+    const o = objectives(g, me)
+    expect(o.ally.dragons).toEqual(['Fire'])
+    expect(o.ally.towers).toBe(1)
+    expect(o.enemy).toMatchObject({ dragons: ['Water'], towers: 1, grubs: 1 })
+  })
+
+  it('avisa quando o ouro fecha o item ou um componente', () => {
+    const s2: StaticData = { ...sd, items: { ...sd.items, '3089': { ...sd.items['3089'], from: [1058, 1058] }, '1058': item('Bastão Desnecessariamente Grande', 1200, ['SpellDamage']) } }
+    expect(buyAlert(3089, 3600, [], s2)).toEqual({ itemId: 3089, full: true })
+    expect(buyAlert(3089, 2300, [1058], s2)).toEqual({ itemId: 3089, full: true })
+    expect(buyAlert(3089, 1300, [], s2)).toEqual({ itemId: 1058, full: false })
+    expect(buyAlert(3089, 500, [], s2)).toBeNull()
+  })
+
+  it('detecta item novo do inimigo só depois da primeira leitura', () => {
+    const prev = new Map<string, Set<number>>()
+    expect(newEnemyItems(prev, game, me, champs, sd)).toEqual([])
+    const g = { ...game, allPlayers: game.allPlayers!.map((p) => (p.championName === 'Syndra' ? { ...p, items: [...p.items, { itemID: 3157 }] } : p)) }
+    expect(newEnemyItems(prev, g, me, champs, sd)).toEqual(['Syndra fechou Ampulheta de Zhonya'])
   })
 })
