@@ -1,4 +1,5 @@
 import { BrowserWindow, globalShortcut, screen } from 'electron'
+import { KeyWatcher } from './services/keyWatcher'
 import { join } from 'node:path'
 import type { Settings } from '../shared/types'
 
@@ -34,6 +35,9 @@ export class OverlayWindow {
   private topTimer: NodeJS.Timeout | null = null
   /** false quando outro programa já usa o atalho (o Windows não deixa registrar). */
   shortcutOk = true
+  /** Lê as teclas direto (o LoL bloqueia o atalho global com o jogo em foco). */
+  private readonly keys = new KeyWatcher(() => this.onShortcut('teclado'), (m) => this.log(m))
+  private lastShortcutAt = 0
 
   constructor(
     private readonly getSettings: () => Settings,
@@ -193,21 +197,31 @@ export class OverlayWindow {
     try {
       this.shortcutOk =
         !!accel &&
-        globalShortcut.register(accel, () => {
-          this.log(`atalho ${accel} pressionado`)
-          this.toggle()
-        })
+        globalShortcut.register(accel, () => this.onShortcut('atalho do Windows'))
       if (this.shortcutOk) this.shortcut = accel
     } catch (e) {
       this.shortcutOk = false
       this.log(`atalho inválido "${accel}": ${(e as Error).message}`)
     }
     this.log(this.shortcutOk ? `atalho ${accel} registrado` : `não consegui registrar o atalho ${accel} (outro programa usa?)`)
+    if (accel) this.keys.start(accel)
+    // Mesmo se o Windows recusar o atalho, o leitor de teclas cobre.
+    if (!this.shortcutOk && this.keys.running) this.shortcutOk = true
+  }
+
+  /** Os dois caminhos podem pegar o mesmo aperto: só vale um a cada 350 ms. */
+  private onShortcut(via: string): void {
+    const now = Date.now()
+    if (now - this.lastShortcutAt < 350) return
+    this.lastShortcutAt = now
+    this.log(`atalho pressionado (${via})`)
+    this.toggle()
   }
 
   private unregisterShortcut(): void {
     if (this.shortcut) globalShortcut.unregister(this.shortcut)
     this.shortcut = null
+    this.keys.stop()
   }
 
   private ensure(): BrowserWindow {

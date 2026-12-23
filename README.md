@@ -45,6 +45,10 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.2.1
+
+- **Ctrl+X dentro do jogo, de outro jeito:** mesmo com o app como administrador, o LoL bloqueia o atalho global do Windows. Agora, durante a partida, o app também lê o teclado direto (função `GetAsyncKeyState` do Windows), pelo PowerShell do próprio Windows. Não entra DLL nem .exe novo, então o Controle Inteligente de Aplicativos não bloqueia. Esse leitor só roda durante a partida e fecha sozinho junto com o app. O `overlay.log` registra se ele abriu ("leitor de teclas pronto") e cada aperto ("atalho pressionado (teclado)").
+
 ## Novidades da 1.2.0
 
 - **Ctrl+X dentro do jogo:** com o jogo em foco, o LoL não deixa atalhos de apps comuns chegarem. A solução é o app rodar como administrador. Na primeira vez, clique em **Ativar** no aviso do topo (ou em Configurações → Windows → Modo administrador). O Windows pede permissão uma vez e o app cria duas tarefas no Agendador de Tarefas:
