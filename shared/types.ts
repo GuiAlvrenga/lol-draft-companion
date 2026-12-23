@@ -93,6 +93,14 @@ export interface Settings {
   csTarget: number
   /** Tecla do Flash: o app sempre coloca o Flash nela ao importar. */
   flashKey: 'D' | 'F'
+  /** Abre escondido junto com o Windows e espera o LoL. */
+  startWithWindows: boolean
+  /** Mostra a janela quando o cliente do LoL abre. */
+  showOnLolOpen: boolean
+  /** O X da janela só esconde o app (fica na bandeja, perto do relógio). */
+  closeToTray: boolean
+  /** Já respondeu "Agora não" ao aviso do modo administrador. */
+  adminPromptDismissed: boolean
 }
 
 export type OverlayBlockId =
@@ -171,6 +179,10 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayPositions: {},
   csTarget: 7,
   flashKey: 'D',
+  startWithWindows: true,
+  showOnLolOpen: true,
+  closeToTray: true,
+  adminPromptDismissed: false,
 }
 
 export interface StoreData {
@@ -470,6 +482,8 @@ export interface SituationalPick {
 
 export interface OverlayState {
   inGame: boolean
+  /** Tela de carregamento: o jogo ainda não abriu os dados ao vivo; o overlay usa o que veio da Seleção. */
+  loading?: boolean
   gameTime: number
   myChampionKey: string | null
   myLane: Lane | null
@@ -525,6 +539,18 @@ export interface ObjectiveCount {
   grubs: number
   towers: number
   inhibs: number
+}
+
+/** Modo administrador (Windows): o LoL bloqueia atalhos de apps comuns com o jogo em foco. */
+export interface SystemStatus {
+  windows: boolean
+  /** O app está rodando como administrador agora. */
+  elevated: boolean
+  /** As tarefas do Windows (abrir como administrador sem pedir senha) já foram criadas. */
+  taskInstalled: boolean
+  /** Ativação em andamento. */
+  busy: boolean
+  error: string | null
 }
 
 export interface UpdateStatus {
@@ -603,6 +629,12 @@ export interface CompanionApi {
   stats: {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */
     getPoolReference(): Promise<Record<string, { lane: Lane; wr: number; games: number }>>
+  }
+  system: {
+    getStatus(): Promise<SystemStatus>
+    onStatus(cb: (s: SystemStatus) => void): () => void
+    /** Cria as tarefas do Windows (pede permissão uma vez) e reabre o app como administrador. */
+    enableAdmin(): Promise<SystemStatus>
   }
   updates: {
     getStatus(): Promise<UpdateStatus>

@@ -298,6 +298,12 @@ export class LcuClient {
     return this.region
   }
 
+  /** Mapa da partida atual (11 = Summoner's Rift); null se não der para saber. */
+  async getGameMapId(): Promise<number | null> {
+    const r = await this.request<{ map?: { id?: number } }>('GET', '/lol-gameflow/v1/session').catch(() => null)
+    return typeof r?.map?.id === 'number' ? r.map.id : null
+  }
+
   get connected(): boolean {
     return this.status.connected
   }

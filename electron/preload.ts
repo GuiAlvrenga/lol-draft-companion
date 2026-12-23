@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayState, StoreData, UpdateStatus } from '../shared/types'
+import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayState, StoreData, SystemStatus, UpdateStatus } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -58,6 +58,11 @@ const api: CompanionApi = {
   },
   stats: {
     getPoolReference: () => ipcRenderer.invoke('stats:getPoolReference'),
+  },
+  system: {
+    getStatus: () => ipcRenderer.invoke('system:getStatus'),
+    onStatus: (cb) => subscribe<SystemStatus>('system:status', cb),
+    enableAdmin: () => ipcRenderer.invoke('system:enableAdmin'),
   },
   updates: {
     getStatus: () => ipcRenderer.invoke('updates:getStatus'),

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ChampionSummary, OtpBuild, OverlayState, StaticData } from '../shared/types'
-import { OverlayService } from '../electron/services/overlayService'
+import type { ChampionSummary, DraftSlot, DraftState, OtpBuild, OverlayState, StaticData } from '../shared/types'
+import { loadingGameData, OverlayService } from '../electron/services/overlayService'
 import {
   buildThreats,
   buyAlert,
@@ -197,6 +197,69 @@ describe('OverlayService', () => {
     await svc.refresh()
     expect(games).toEqual([true])
     expect(states.at(-1)?.inGame).toBe(true)
+  })
+
+  const slot = (cellId: number, championKey: string, lane: DraftSlot['lane'], isMe = false): DraftSlot => ({
+    cellId, championKey, hover: false, lane, laneFromOverride: false, laneFromClient: false, isMe, isLaneOpponent: false, name: null,
+  })
+  const draft = {
+    active: true, demo: false, myLane: 'MIDDLE', myChampionKey: '268',
+    allies: [slot(0, '268', 'MIDDLE', true), slot(1, '222', 'BOTTOM')],
+    enemies: [slot(5, '134', 'MIDDLE'), slot(6, '234', 'JUNGLE'), slot(7, '516', 'TOP')],
+  } as unknown as DraftState
+
+  it('monta a partida da tela de carregamento com a Seleção', () => {
+    const d = loadingGameData(draft, champs)!
+    expect(d.allPlayers!.map((p) => `${p.team}:${p.championName}:${p.position}`)).toEqual([
+      'ORDER:Azir:MIDDLE', 'ORDER:Jinx:BOTTOM', 'CHAOS:Syndra:MIDDLE', 'CHAOS:Viego:JUNGLE', 'CHAOS:Ornn:TOP',
+    ])
+    expect(loadingGameData(null, champs)).toBeNull()
+    expect(loadingGameData({ ...draft, myChampionKey: null }, champs)).toBeNull()
+  })
+
+  it('mostra o overlay na tela de carregamento e troca para o ao vivo quando a partida abre', async () => {
+    let data: LiveGameData | null = null
+    const { svc, states, games } = setup({ allGameData: async () => data })
+    const ended = vi.fn()
+    ;(svc as unknown as { opts: { onMatchEnd: unknown } }).opts.onMatchEnd = ended
+    svc.setLoading(loadingGameData(draft, champs))
+    await new Promise((r) => setTimeout(r, 0))
+    await svc.refresh()
+    const s = states.at(-1)!
+    expect(games).toEqual([true])
+    expect(s.loading).toBe(true)
+    expect(s.myChampionKey).toBe('268')
+    expect(s.enemyKey).toBe('134')
+    expect(s.note).toBe('Respeitar o lvl 6')
+    expect(s.nextSkill).toBe('W')
+    expect(s.alerts).toEqual([])
+
+    data = game
+    await svc.refresh()
+    expect(states.at(-1)!.loading).toBe(false)
+
+    // A API ao vivo fechou antes do cliente sair da partida: não volta para a Seleção.
+    data = null
+    await svc.refresh()
+    expect(states.at(-1)).toBeNull()
+    expect(games).toEqual([true, false])
+
+    // Só a partida de verdade entra no histórico.
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(ended.mock.calls[0][0].durationSec).toBe(840)
+    svc.setLoading(null)
+  })
+
+  it('tela de carregamento sozinha não entra no histórico', async () => {
+    const { svc, games } = setup({ allGameData: async () => null })
+    const ended = vi.fn()
+    ;(svc as unknown as { opts: { onMatchEnd: unknown } }).opts.onMatchEnd = ended
+    svc.setLoading(loadingGameData(draft, champs))
+    await svc.refresh()
+    svc.setLoading(null)
+    await svc.refresh()
+    expect(games).toEqual([true, false])
+    expect(ended).not.toHaveBeenCalled()
   })
 
   it('ignora ARAM (outro mapa)', async () => {

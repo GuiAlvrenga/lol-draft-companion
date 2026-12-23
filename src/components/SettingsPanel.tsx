@@ -1,10 +1,11 @@
-import { BarChart3, CloudDownload, Database, Keyboard, LayoutGrid, RefreshCw, SlidersHorizontal, Trash2, Zap } from 'lucide-react'
+import { BarChart3, CloudDownload, Database, MonitorCog, Keyboard, LayoutGrid, RefreshCw, SlidersHorizontal, Trash2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatBytes, timeAgo } from '../lib/dd'
 import { toAccelerator } from '../lib/accelerator'
 import { useApp } from '../store/appStore'
 import { OVERLAY_BLOCKS, STATS_TIERS, type Settings, type StatsTier, type UpdateStatus } from '../../shared/types'
 import { SectionTitle, Toggle } from './ui'
+import { useSystemStatus } from '../lib/system'
 
 export function SettingsPanel() {
   const { data, updateSettings, dataStatus, refreshData, lcu, championsByKey } = useApp()
@@ -202,6 +203,8 @@ export function SettingsPanel() {
           </Row>
         </section>
 
+        <WindowsSection settings={settings} update={updateSettings} />
+
         <UpdatesSection />
 
         <section>
@@ -340,6 +343,43 @@ function UpdatesSection() {
           Procurar atualização
         </button>
       )}
+    </section>
+  )
+}
+
+function WindowsSection({ settings, update }: { settings: Settings; update: (p: Partial<Settings>) => Promise<void> }) {
+  const st = useSystemStatus()
+  if (!st?.windows) return null
+  return (
+    <section>
+      <SectionTitle icon={<MonitorCog size={13} />}>Windows</SectionTitle>
+      <Row
+        label="Modo administrador"
+        hint={st.elevated ? 'Ativo: o Ctrl+X funciona dentro do jogo' : 'Sem ele, o LoL bloqueia o Ctrl+X com o jogo em foco'}
+      >
+        {st.elevated ? (
+          <span className="rounded-md border border-positive/40 bg-positive/10 px-2 py-1 text-[11.5px] font-semibold text-positive">Ativo</span>
+        ) : (
+          <button
+            type="button"
+            disabled={st.busy}
+            onClick={() => void window.companion.system.enableAdmin()}
+            className="rounded-md bg-gold px-2.5 py-1 text-[12px] font-semibold text-base hover:brightness-110 disabled:opacity-60"
+          >
+            {st.busy ? 'Aguardando…' : 'Ativar'}
+          </button>
+        )}
+      </Row>
+      {st.error && <p className="pb-1 text-[11.5px] text-negative">{st.error}</p>}
+      <Row label="Abrir com o Windows" hint="Fica escondido perto do relógio até o LoL abrir">
+        <Toggle label="Abrir com o Windows" checked={settings.startWithWindows} onChange={(v) => void update({ startWithWindows: v })} />
+      </Row>
+      <Row label="Aparecer quando o LoL abrir">
+        <Toggle label="Aparecer quando o LoL abrir" checked={settings.showOnLolOpen} onChange={(v) => void update({ showOnLolOpen: v })} />
+      </Row>
+      <Row label="O X só esconde o app" hint="Para fechar de vez: ícone perto do relógio, Sair">
+        <Toggle label="O X só esconde o app" checked={settings.closeToTray} onChange={(v) => void update({ closeToTray: v })} />
+      </Row>
     </section>
   )
 }

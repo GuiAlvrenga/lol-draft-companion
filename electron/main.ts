@@ -1,7 +1,9 @@
-import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, shell, Tray } from 'electron'
+import { spawn } from 'node:child_process'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Lane, OverlayState, PoolEntry, Settings } from '../shared/types'
+import type { DraftState, GameflowPhase, Lane, OverlayState, PoolEntry, Settings, SystemStatus } from '../shared/types'
+import { APP_ICON_PNG, TRAY_ICON_PNG } from './icons'
 import { OverlayWindow } from './overlayWindow'
 import { BuildService } from './services/buildService'
 import { DataDragon } from './services/dataDragon'
@@ -9,10 +11,11 @@ import { DraftService } from './services/draftService'
 import { LcuClient } from './services/lcuClient'
 import { LiveClientApi } from './services/liveClientApi'
 import { LocalStore } from './services/localStore'
-import { OverlayService } from './services/overlayService'
+import { loadingGameData, OverlayService } from './services/overlayService'
 import { MatchupStats } from './services/providers/matchupStats'
 import { OtpBuilds } from './services/providers/otpBuilds'
 import { runningVersion, Updater } from './services/updater'
+import { FROM_TASK_ARG, HIDDEN_ARG, TASK_APP, WinSystem } from './services/winSystem'
 
 // Protocolo dd:// serve imagens do Data Dragon com cache local em disco.
 protocol.registerSchemesAsPrivileged([
@@ -31,16 +34,135 @@ let overlayWindow: OverlayWindow
 let lastChampionCount = 0
 let lastShortcut = ''
 let updater: Updater
+let win: WinSystem
+let tray: Tray | null = null
+let quitting = false
+let trayHintShown = false
+let systemStatus: SystemStatus = { windows: process.platform === 'win32', elevated: false, taskInstalled: false, busy: false, error: null }
+/** Última Seleção de Campeões de verdade (não a simulação): alimenta o overlay da tela de carregamento. */
+let lastDraft: DraftState | null = null
+let lastPhase: GameflowPhase | null = null
+let lcuWasConnected = false
+
+/** Aberto escondido (ao entrar no Windows): só aparece quando o LoL abrir. */
+const startHidden = process.argv.includes(HIDDEN_ARG)
+/** Aberto pela tarefa do Windows (já como administrador): nunca se reabre de novo. */
+const fromTask = process.argv.includes(FROM_TASK_ARG)
+const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
+/** Fases do cliente em que a partida já começou (inclui a tela de carregamento). */
+const GAME_PHASES = new Set<GameflowPhase>(['GameStart', 'InProgress', 'Reconnect'])
 
 // Só uma instância (o atalho global e a conexão com o cliente não podem duplicar).
-if (!app.requestSingleInstanceLock()) app.quit()
-app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  // A cópia aberta pode estar como administrador, e o Windows não deixa um app
+  // comum pedir para ela aparecer. Pela tarefa, o pedido sai como administrador.
+  if (process.platform === 'win32' && !fromTask && !isDev && !startHidden) {
+    try {
+      spawn('schtasks', ['/Run', '/TN', TASK_APP], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+    } catch {
+      // sem tarefa: a outra cópia já recebeu o pedido normal
+    }
   }
+  app.quit()
+}
+app.on('second-instance', (_e, argv) => {
+  // Outra cópia aberta ao entrar no Windows não deve trazer a janela para frente.
+  if (!argv.includes(HIDDEN_ARG)) showMain()
 })
+
+function showMain(): void {
+  if (!mainWindow) {
+    createMainWindow(true)
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function setSystem(patch: Partial<SystemStatus>): void {
+  systemStatus = { ...systemStatus, ...patch }
+  send('system:status', systemStatus)
+}
+
+/** Ícone perto do relógio: o app continua rodando com a janela fechada e aparece quando o LoL abre. */
+function createTray(): void {
+  if (tray) return
+  try {
+    tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON_PNG))
+  } catch {
+    tray = null
+    return
+  }
+  tray.setToolTip('LoL Draft Companion')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Abrir LoL Draft Companion', click: () => showMain() },
+      { type: 'separator' },
+      {
+        label: 'Sair',
+        click: () => {
+          quitting = true
+          app.quit()
+        },
+      },
+    ]),
+  )
+  tray.on('click', () => showMain())
+}
+
+/**
+ * Sem as tarefas do Windows, "abrir com o Windows" usa a entrada comum de
+ * inicialização (sem administrador). Com as tarefas, quem abre é a tarefa.
+ */
+function syncLoginItem(): void {
+  if (!win.windows || isDev) return
+  const want = store.settings.startWithWindows && !systemStatus.taskInstalled
+  try {
+    app.setLoginItemSettings({ openAtLogin: want, path: process.execPath, args: [app.getAppPath(), HIDDEN_ARG], name: 'LoL Draft Companion' })
+  } catch (e) {
+    log(`inicialização com o Windows: ${(e as Error).message}`)
+  }
+}
+
+/** Reabre o app pela tarefa (como administrador) e encerra esta cópia. */
+async function relaunchElevated(): Promise<boolean> {
+  globalShortcut.unregisterAll()
+  app.releaseSingleInstanceLock()
+  const ok = await win.runTask()
+  if (ok) {
+    log('reabrindo como administrador pela tarefa do Windows')
+    quitting = true
+    setTimeout(() => {
+      // app.exit não passa pelo will-quit: tira o ícone da bandeja aqui para não ficar "fantasma".
+      tray?.destroy()
+      app.exit(0)
+    }, 300)
+    return true
+  }
+  app.requestSingleInstanceLock()
+  log('não consegui abrir pela tarefa do Windows')
+  return false
+}
+
+function onPhase(phase: GameflowPhase | null): void {
+  if (phase === lastPhase) return
+  const prev = lastPhase
+  lastPhase = phase
+  log(`fase do cliente: ${prev ?? '-'} -> ${phase ?? '-'}`)
+  if (phase && GAME_PHASES.has(phase)) {
+    const draftNow = lastDraft
+    // Só no Summoner's Rift (ARAM e afins não têm rotas nem builds de Mono).
+    void lcu.getGameMapId().then((map) => {
+      if (lastPhase && GAME_PHASES.has(lastPhase) && (map === null || map === 11)) overlay.setLoading(loadingGameData(draftNow, dataDragon.getChampions()))
+    })
+  } else if (prev && GAME_PHASES.has(prev)) {
+    overlay.setLoading(null)
+    // A Seleção era desta partida; a próxima traz a dela.
+    lastDraft = null
+  }
+}
 
 /** Log simples em %APPDATA%/LoL Draft Companion/overlay.log para diagnosticar o overlay. */
 function log(msg: string): void {
@@ -70,8 +192,9 @@ function send(channel: string, payload: unknown): void {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload)
 }
 
-function createMainWindow(): void {
+function createMainWindow(showOnReady = true): void {
   mainWindow = new BrowserWindow({
+    icon: nativeImage.createFromDataURL(APP_ICON_PNG),
     width: 1360,
     height: 840,
     minWidth: 1100,
@@ -87,7 +210,23 @@ function createMainWindow(): void {
       nodeIntegration: false,
     },
   })
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    if (showOnReady) mainWindow?.show()
+  })
+  // Com a bandeja ligada, o X só esconde: o app segue esperando o LoL.
+  mainWindow.on('close', (e) => {
+    if (quitting || !tray || !store.settings.closeToTray) return
+    e.preventDefault()
+    mainWindow?.hide()
+    if (!trayHintShown && process.platform === 'win32') {
+      trayHintShown = true
+      tray.displayBalloon({
+        title: 'LoL Draft Companion continua aberto',
+        content: 'Ele fica aqui perto do relógio e aparece quando o LoL abrir. Para fechar de vez: botão direito no ícone, Sair.',
+        iconType: 'info',
+      })
+    }
+  })
   mainWindow.on('closed', () => {
     mainWindow = null
     // O overlay é outra janela: fechar a principal encerra o app inteiro.
@@ -138,9 +277,24 @@ function registerIpc(): void {
     if (p) store.setFavorite(p.championKey, p.fav)
   })
   ipcMain.handle('store:clearHistory', () => store.clearHistory())
+  ipcMain.handle('system:getStatus', () => systemStatus)
+  ipcMain.handle('system:enableAdmin', async () => {
+    if (systemStatus.busy) return systemStatus
+    setSystem({ busy: true, error: null })
+    const r = await win.install()
+    log(r.ok ? 'tarefas do Windows criadas' : `falha ao criar as tarefas: ${r.error}`)
+    setSystem({ busy: false, error: r.error, taskInstalled: r.ok || systemStatus.taskInstalled })
+    if (r.ok) {
+      syncLoginItem()
+      if (!systemStatus.elevated && !(await relaunchElevated())) setSystem({ error: 'As tarefas foram criadas, mas não consegui reabrir o app. Feche e abra pelo atalho.' })
+    }
+    return systemStatus
+  })
   ipcMain.handle('updates:getStatus', () => updater.getStatus())
   ipcMain.handle('updates:check', () => updater.check())
   ipcMain.handle('updates:restart', () => {
+    quitting = true
+    tray?.destroy()
     app.relaunch()
     app.exit(0)
   })
@@ -195,7 +349,17 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(async () => {
+  if (!gotLock) return
   const userData = app.getPath('userData')
+  app.setAppUserModelId('local.gui.lol-draft-companion')
+  win = new WinSystem(userData, process.execPath, app.getAppPath())
+  if (win.windows && !isDev) {
+    const [elevated, taskInstalled] = await Promise.all([win.isElevated(), win.taskInstalled()])
+    systemStatus = { ...systemStatus, elevated, taskInstalled }
+    log(`início: administrador=${elevated ? 'sim' : 'não'} tarefas=${taskInstalled ? 'sim' : 'não'} escondido=${startHidden ? 'sim' : 'não'} pela-tarefa=${fromTask ? 'sim' : 'não'}`)
+    // Aberto pelo atalho comum, mas o modo administrador já foi ativado: reabre por ele.
+    if (!elevated && taskInstalled && !fromTask && (await relaunchElevated())) return
+  }
   const version = await runningVersion(import.meta.dirname, app.getVersion())
   updater = new Updater(userData, version, (url) => net.fetch(url, { cache: 'no-store' }), (s) => send('updates:status', s), log)
   store = new LocalStore(userData)
@@ -218,9 +382,21 @@ app.whenReady().then(async () => {
     () => store.settings.statsTier,
     () => store.settings.dataCacheTtlHours,
   )
+  // Aberto ao entrar no Windows, mas a opção está desligada: sai sem aparecer.
+  if (startHidden && !store.settings.startWithWindows) {
+    quitting = true
+    app.quit()
+    return
+  }
   lcu = new LcuClient(
     () => store.settings,
-    (s) => send('lcu:status', s),
+    (s) => {
+      send('lcu:status', s)
+      // O LoL acabou de abrir: mostra o app (menos se já estiver em partida).
+      if (s.connected && !lcuWasConnected && store.settings.showOnLolOpen && !(s.phase && GAME_PHASES.has(s.phase))) showMain()
+      lcuWasConnected = s.connected
+      onPhase(s.connected ? s.phase : null)
+    },
     (session) => draft?.setSession(session),
   )
   builds = new BuildService(
@@ -239,6 +415,7 @@ app.whenReady().then(async () => {
     (s) => {
       send('draft:state', s)
       builds.onDraft(s)
+      if (s?.active && !s.demo && s.myChampionKey) lastDraft = s
     },
   )
   overlayWindow = new OverlayWindow(
@@ -293,6 +470,7 @@ app.whenReady().then(async () => {
     builds.reassemble()
     overlayWindow.refreshSettings()
     void overlay.refresh()
+    syncLoginItem()
     if (store.settings.overlayShortcut !== lastShortcut) {
       lastShortcut = store.settings.overlayShortcut
       overlayWindow.updateShortcut()
@@ -308,7 +486,10 @@ app.whenReady().then(async () => {
   })
 
   registerIpc()
-  createMainWindow()
+  createTray()
+  syncLoginItem()
+  createMainWindow(!startHidden)
+  if (startHidden) log('aberto escondido; esperando o LoL')
   lcu.start()
   overlay.start()
   void dataDragon.sync()
@@ -319,7 +500,12 @@ app.whenReady().then(async () => {
   })
 })
 
+app.on('before-quit', () => {
+  quitting = true
+})
+
 app.on('will-quit', () => {
+  tray?.destroy()
   updater?.stop()
   overlay?.stop()
   overlayWindow?.destroy()

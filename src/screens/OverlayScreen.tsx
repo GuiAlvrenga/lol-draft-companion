@@ -46,6 +46,8 @@ function effectiveBlocks(settings: Settings, store: StoreData | null, state: Ove
     const hide = state.gameTime < PHASE_SPLIT_SEC ? EARLY_HIDDEN : LATE_HIDDEN
     for (const b of hide) base[b] = false
   }
+  // Tela de carregamento: ainda não há números da partida, só a comp.
+  if (state.loading) for (const b of ['lane', 'cs', 'teamGold', 'resists', 'objectives', 'spike'] as const) base[b] = false
   return base
 }
 
@@ -120,12 +122,23 @@ function DragHandle({ size = 14 }: { size?: number }) {
 function CompactStrip({ state, champs, sd, settings }: { state: OverlayState; champs: Record<string, ChampionSummary>; sd: StaticData | null; settings: Settings }) {
   const me = state.myChampionKey ? champs[state.myChampionKey] : undefined
   const buy = state.buyAlert
+  const start = state.build?.startItems ?? []
   return (
     <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy ? 'buy-glow border-gold' : 'border-gold/30'}`}>
       <DragHandle />
       <ChampImg champ={me} version={sd?.version ?? null} size={36} />
       <div className="flex min-w-0 items-center gap-2">
-        {buy ? (
+        {state.loading ? (
+          <>
+            <span className="text-[11px] text-muted">Comece com</span>
+            {start.length ? start.slice(0, 3).map((id, i) => <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={28} />) : <span className="text-[12px] text-muted">carregando build…</span>}
+            {state.matchupWr !== null && (
+              <span className={`ml-1 text-[11.5px] tabular-nums ${state.verdict === 'ALLY' ? 'text-positive' : state.verdict === 'ENEMY' ? 'text-negative' : 'text-gold'}`}>
+                {state.matchupWr.toFixed(1)}%
+              </span>
+            )}
+          </>
+        ) : buy ? (
           <>
             <ItemIcon id={buy.itemId} sd={sd} size={30} />
             <span className="truncate text-[12px] font-semibold text-gold">
@@ -207,6 +220,7 @@ function FullPanel({
               </span>
             )}
             {state.profileActive && <span className="rounded border border-border px-1.5 text-[10px] text-muted">Perfil do campeão</span>}
+            {state.loading && <span className="rounded border border-gold/40 bg-gold/10 px-1.5 text-[10px] text-gold">Tela de carregamento</span>}
           </div>
         </div>
 
@@ -289,7 +303,7 @@ function FullPanel({
                           <ItemIcon id={id} sd={sd} size={34} owned={owned} />
                           {next && state.nextItem && (
                             <span className="mt-1 rounded bg-base/80 px-1 text-[10px] tabular-nums text-gold">
-                              {state.nextItem.missing === 0 ? 'Pode comprar!' : `Falta: ${state.nextItem.missing.toLocaleString('pt-BR')}`}
+                              {state.nextItem.missing === 0 ? 'Pode comprar!' : `${state.loading ? 'Custa' : 'Falta'}: ${state.nextItem.missing.toLocaleString('pt-BR')}`}
                             </span>
                           )}
                         </div>
@@ -347,10 +361,10 @@ function FullPanel({
         {/* Coluna direita */}
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
           {blocks.radar && (
-            <Section icon={<Crosshair size={13} />} title="Radar de Ameaças (ao vivo)">
+            <Section icon={<Crosshair size={13} />} title={state.loading ? "Radar de Ameaças (pela comp)" : "Radar de Ameaças (ao vivo)"}>
               <div className="flex flex-col gap-1.5">
                 {state.threats.slice(0, 3).map((t, i) => (
-                  <ThreatRow key={`${t.championKey}-${i}`} t={t} top={i === 0} champ={champs[t.championKey]} sd={sd} />
+                  <ThreatRow key={`${t.championKey}-${i}`} t={t} top={i === 0 && !state.loading} loading={Boolean(state.loading)} champ={champs[t.championKey]} sd={sd} />
                 ))}
                 {state.threats.length === 0 && <Muted>Aguardando dados da partida…</Muted>}
               </div>
@@ -564,7 +578,7 @@ function Alerts({ alerts, compact }: { alerts: OverlayState['alerts']; compact: 
   )
 }
 
-function ThreatRow({ t, top, champ, sd }: { t: ThreatInfo; top: boolean; champ?: ChampionSummary; sd: StaticData | null }) {
+function ThreatRow({ t, top, loading, champ, sd }: { t: ThreatInfo; top: boolean; loading?: boolean; champ?: ChampionSummary; sd: StaticData | null }) {
   const gold = t.goldDiff >= 0 ? `+${(t.goldDiff / 1000).toFixed(1)}k ouro` : `${(t.goldDiff / 1000).toFixed(1)}k ouro`
   return (
     <div className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 ${top ? 'border-gold bg-gold/[0.07]' : 'border-border bg-surface/50'}`}>
@@ -574,10 +588,16 @@ function ThreatRow({ t, top, champ, sd }: { t: ThreatInfo; top: boolean; champ?:
           {t.name} {t.lane && <span className="font-normal text-muted">({laneLabel[t.lane]})</span>}
         </div>
         <div className="truncate text-[11px] text-muted">
-          <span className="tabular-nums text-text/90">
-            {t.kills}/{t.deaths}/{t.assists}
-          </span>
-          {Math.abs(t.goldDiff) >= 300 && <span className={t.goldDiff > 0 ? 'text-gold' : ''}> • {gold}</span>} • {t.profile}
+          {loading ? (
+            t.profile
+          ) : (
+            <>
+              <span className="tabular-nums text-text/90">
+                {t.kills}/{t.deaths}/{t.assists}
+              </span>
+              {Math.abs(t.goldDiff) >= 300 && <span className={t.goldDiff > 0 ? 'text-gold' : ''}> • {gold}</span>} • {t.profile}
+            </>
+          )}
         </div>
       </div>
       <div className="flex gap-1">

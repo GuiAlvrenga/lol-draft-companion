@@ -1,4 +1,4 @@
-import type { ChampionSummary, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
+import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
 import type { BuildService } from './buildService'
 import { classifyMatchup } from './draftEngine'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
@@ -39,6 +39,10 @@ export class OverlayService {
   private alerts: { id: string; text: string; at: number }[] = []
   /** Último retrato da partida, para registrar no histórico quando ela acabar. */
   private last: { rec: Omit<MatchRecord, 'at' | 'win'>; result: boolean | null } | null = null
+  /** Partida montada a partir da Seleção, para a tela de carregamento (antes da API ao vivo abrir). */
+  private loading: LiveGameData | null = null
+  /** A API ao vivo já respondeu nesta partida: daí em diante, nada de dados da Seleção. */
+  private seenLive = false
 
   constructor(
     private readonly live: { allGameData(): Promise<LiveGameData | null> },
@@ -77,10 +81,23 @@ export class OverlayService {
     void this.refresh()
   }
 
+  /**
+   * Tela de carregamento: o cliente já está "em partida", mas a API ao vivo do
+   * jogo só abre quando a partida carrega. Enquanto isso, o overlay usa o que
+   * veio da Seleção de Campeões. null quando a partida acaba.
+   */
+  setLoading(data: LiveGameData | null): void {
+    this.loading = data
+    if (!data) this.seenLive = false
+    void this.refresh().catch(() => undefined)
+  }
+
   /** Recalcula já (ex.: a nota mudou). */
   async refresh(): Promise<void> {
-    const data = await this.live.allGameData()
-    await this.update(data)
+    const live = await this.live.allGameData()
+    if (live) this.seenLive = true
+    const useLoading = !live && !this.seenLive && this.loading !== null
+    await this.update(useLoading ? this.loading : live, useLoading)
   }
 
   private async tick(): Promise<void> {
@@ -99,7 +116,7 @@ export class OverlayService {
     this.onState(s)
   }
 
-  async update(data: LiveGameData | null): Promise<void> {
+  async update(data: LiveGameData | null, loading = false): Promise<void> {
     const wasInGame = this.inGame
     // Só Summoner's Rift faz sentido (builds e rotas); ARAM e afins ficam de fora.
     if (!data || (data.gameData?.mapNumber && data.gameData.mapNumber !== 11)) {
@@ -122,7 +139,7 @@ export class OverlayService {
     // Partida detectada: avisa já (registra o atalho), mesmo antes de ter tudo calculado.
     if (!wasInGame) {
       this.inGame = true
-      this.log('partida detectada')
+      this.log(loading ? 'tela de carregamento: overlay com os dados da Seleção' : 'partida detectada')
       this.onGame(true)
     }
     const sd = await this.getStatic()
@@ -181,13 +198,13 @@ export class OverlayService {
 
     const gameTime = Math.floor(data.gameData?.gameTime ?? 0)
     const now = Date.now()
-    const fresh = newEnemyItems(this.enemyItems, data, me, champs, sd)
+    const fresh = loading ? [] : newEnemyItems(this.enemyItems, data, me, champs, sd)
     if (this.opts.itemAlerts?.()) for (const text of fresh) this.alerts.push({ id: `${now}-${text}`, text, at: now })
     this.alerts = this.alerts.filter((a) => now - a.at < 10_000).slice(-3)
 
     const gameEnd = data.events?.Events?.find((e) => e.EventName === 'GameEnd')
     const result = gameEnd?.Result ? gameEnd.Result === 'Win' : null
-    if (myChamp) {
+    if (myChamp && !loading) {
       this.last = {
         rec: {
           championKey: myChamp.key,
@@ -207,6 +224,7 @@ export class OverlayService {
 
     const state: OverlayState = {
       inGame: true,
+      loading,
       gameTime,
       myChampionKey: myChamp?.key ?? null,
       myLane,
@@ -251,6 +269,44 @@ export class OverlayService {
     const wr = table && e ? Math.round(normalizeWr(e.vsWr, table.avgWr) * 10) / 10 : null
     this.matchupCache.set(k, wr)
     return wr
+  }
+}
+
+const LOADING_ME = 'voce#carregando'
+
+/**
+ * Monta uma "partida" com o que se sabe na Seleção de Campeões (campeões e
+ * rotas), no mesmo formato da API ao vivo, para o overlay da tela de carregamento.
+ */
+export function loadingGameData(d: DraftState | null, champs: ChampionSummary[]): LiveGameData | null {
+  if (!d?.myChampionKey) return null
+  const byKey = new Map(champs.map((c) => [c.key, c]))
+  const toPlayer = (slot: DraftSlot, team: 'ORDER' | 'CHAOS', i: number): LivePlayer | null => {
+    const c = slot.championKey ? byKey.get(slot.championKey) : undefined
+    if (!c) return null
+    const riotId = slot.isMe ? LOADING_ME : `${team.toLowerCase()}${i}#carregando`
+    return {
+      championName: c.name,
+      rawChampionName: `game_character_displayname_${c.id}`,
+      riotId,
+      summonerName: riotId,
+      team,
+      position: slot.lane ?? '',
+      level: 1,
+      items: [],
+      scores: { kills: 0, deaths: 0, assists: 0, creepScore: 0 },
+      isDead: false,
+    }
+  }
+  const allies = d.allies.map((s, i) => toPlayer(s, 'ORDER', i))
+  const enemies = d.enemies.map((s, i) => toPlayer(s, 'CHAOS', i))
+  const allPlayers = [...allies, ...enemies].filter((p): p is LivePlayer => p !== null)
+  if (!allPlayers.some((p) => p.riotId === LOADING_ME)) return null
+  return {
+    activePlayer: { riotId: LOADING_ME, summonerName: LOADING_ME, level: 1, currentGold: 0, abilities: {} },
+    allPlayers,
+    events: { Events: [] },
+    gameData: { gameTime: 0, mapNumber: 11, gameMode: 'CLASSIC' },
   }
 }
 

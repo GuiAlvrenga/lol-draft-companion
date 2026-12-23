@@ -45,6 +45,15 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.2.0
+
+- **Ctrl+X dentro do jogo:** com o jogo em foco, o LoL não deixa atalhos de apps comuns chegarem. A solução é o app rodar como administrador. Na primeira vez, clique em **Ativar** no aviso do topo (ou em Configurações → Windows → Modo administrador). O Windows pede permissão uma vez e o app cria duas tarefas no Agendador de Tarefas:
+  - `LoL Draft Companion`: o atalho de sempre abre o app por ela, já como administrador e sem pedir permissão de novo;
+  - `LoL Draft Companion (Windows)`: abre o app escondido quando você entra no Windows.
+  Nada de .exe novo nem instalador: as tarefas abrem o mesmo Electron do `npm install`, então o Controle Inteligente de Aplicativos não bloqueia. Para desfazer, apague as duas tarefas no Agendador de Tarefas.
+- **Abre junto com o LoL:** o app fica escondido perto do relógio e aparece sozinho quando o cliente do LoL abre. O X da janela só esconde; para fechar de vez, botão direito no ícone perto do relógio → Sair. Dá para desligar tudo isso em Configurações → Windows.
+- **Overlay na tela de carregamento:** a API ao vivo do jogo só abre depois do carregamento, então nessa hora o overlay usa o que veio da Seleção de Campeões: itens iniciais, ordem de skills, runas, matchup, nota, radar pela comp e situacionais. Quando a partida abre, ele troca sozinho para os dados ao vivo.
+
 ## Novidades da 1.1.0
 
 - **Builds:** até 10 Monos por campeão, mais a **build mais popular** (junta o que os Monos mais usam) e a de **maior WR**. Cada card diz quem é: **Mono** (60%+ das partidas no campeão), **Main** (30%+) ou **Especialista**, com servidor, elo, partidas, WR e tag de streamer/pro.

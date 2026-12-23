@@ -127,6 +127,10 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     overlayBlocks: normalizeBlocks(s.overlayBlocks),
     overlayPositions: normalizePositions(s.overlayPositions),
     flashKey: s.flashKey === 'F' ? 'F' : 'D',
+    startWithWindows: s.startWithWindows !== false,
+    showOnLolOpen: s.showOnLolOpen !== false,
+    closeToTray: s.closeToTray !== false,
+    adminPromptDismissed: Boolean(s.adminPromptDismissed),
     csTarget: clamp(Number(s.csTarget) || DEFAULT_SETTINGS.csTarget, 3, 12),
   }
 
