@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, OverlayState } from '../shared/types'
+import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayState, StoreData } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -18,6 +18,8 @@ const api: CompanionApi = {
     setPool: (pool) => ipcRenderer.invoke('store:setPool', pool),
     setSettings: (patch) => ipcRenderer.invoke('store:setSettings', patch),
     setNote: (key, text) => ipcRenderer.invoke('store:setNote', key, text),
+    clearHistory: () => ipcRenderer.invoke('store:clearHistory'),
+    onChange: (cb) => subscribe<StoreData>('store:changed', cb),
   },
   lcu: {
     getStatus: () => ipcRenderer.invoke('lcu:getStatus'),
@@ -35,6 +37,7 @@ const api: CompanionApi = {
     selectPlayer: (index) => ipcRenderer.invoke('builds:select', index),
     getSelectedPlayer: () => ipcRenderer.invoke('builds:getSelected'),
     importBuild: () => ipcRenderer.invoke('builds:import'),
+    toggleFavorite: (index) => ipcRenderer.invoke('builds:toggleFavorite', index),
   },
   overlay: {
     getState: () => ipcRenderer.invoke('overlay:getState'),
@@ -46,8 +49,12 @@ const api: CompanionApi = {
     setEditing: (editing) => ipcRenderer.send('overlay:editing', editing),
     saveNote: (text) => ipcRenderer.invoke('overlay:saveNote', text),
     toggle: () => ipcRenderer.invoke('overlay:toggle'),
+    zoom: (delta) => ipcRenderer.invoke('overlay:zoom', delta),
+    saveProfile: () => ipcRenderer.invoke('overlay:saveProfile'),
+    removeProfile: (key) => ipcRenderer.invoke('overlay:removeProfile', key),
     getGameStatus: () => ipcRenderer.invoke('game:getStatus'),
     onGameStatus: (cb) => subscribe<GameStatus>('game:status', cb),
+    onMatchEnded: (cb) => subscribe<MatchRecord>('game:ended', cb),
   },
   stats: {
     getPoolReference: () => ipcRenderer.invoke('stats:getPoolReference'),

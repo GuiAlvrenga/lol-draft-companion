@@ -131,6 +131,22 @@ function registerIpc(): void {
   ipcMain.handle('builds:getSelected', () => builds.getSelected())
   ipcMain.handle('builds:select', (_e, index: number) => builds.selectPlayer(Number(index)))
   ipcMain.handle('builds:import', () => builds.importSelected({ itemSet: true }))
+  ipcMain.handle('builds:toggleFavorite', (_e, index: number) => {
+    const p = builds.favoritePayload(Number(index))
+    if (p) store.setFavorite(p.championKey, p.fav)
+  })
+  ipcMain.handle('store:clearHistory', () => store.clearHistory())
+  ipcMain.handle('overlay:zoom', (_e, delta: number) => {
+    const next = Math.round((store.settings.overlayScale + (Number(delta) > 0 ? 0.1 : -0.1)) * 10) / 10
+    store.setSettings({ overlayScale: next })
+  })
+  ipcMain.handle('overlay:saveProfile', () => {
+    const key = overlay.getState()?.myChampionKey
+    if (!key) return
+    const s = store.settings
+    store.setProfile(key, { blocks: s.overlayBlocks, positions: s.overlayPositions, savedAt: Date.now() })
+  })
+  ipcMain.handle('overlay:removeProfile', (_e, key: string) => store.setProfile(String(key), null))
 
   ipcMain.handle('overlay:getState', () => {
     const s = overlay.getState()
@@ -203,6 +219,8 @@ app.whenReady().then(() => {
     () => dataDragon.getChampions(),
     () => store.settings,
     (b) => send('builds:state', b),
+    (key) => store.get().favorites[key] ?? null,
+    () => dataDragon.getStatic(),
   )
   draft = new DraftService(
     matchupStats,
@@ -214,8 +232,14 @@ app.whenReady().then(() => {
     },
   )
   overlayWindow = new OverlayWindow(
-    () => store.settings.overlayShortcut,
-    () => store.settings.overlayCompactFixed,
+    () => store.settings,
+    (key) => store.get().overlayProfiles[key]?.positions ?? null,
+    (key, mode, pos) => {
+      // Com perfil do campeão, a posição vai para o perfil; senão, para as configurações gerais.
+      const profile = key ? store.get().overlayProfiles[key] : undefined
+      if (key && profile) store.setProfile(key, { ...profile, positions: { ...profile.positions, [mode]: pos } })
+      else store.setSettings({ overlayPositions: { ...store.settings.overlayPositions, [mode]: pos } })
+    },
     () => {
       sendOverlay(overlay.getState())
       send('game:status', gameStatus())
@@ -229,17 +253,35 @@ app.whenReady().then(() => {
     () => dataDragon.getChampions(),
     () => dataDragon.getStatic(),
     () => store.get().matchupNotes,
-    (s) => sendOverlay(s),
+    (s) => {
+      if (s) {
+        overlayWindow.setChampion(s.myChampionKey)
+        overlayWindow.setDead(s.isDead)
+      }
+      sendOverlay(s)
+    },
     (inGame) => {
       inGameNow = inGame
       overlayWindow.setInGame(inGame)
       send('game:status', gameStatus())
     },
     log,
+    {
+      itemAlerts: () => store.settings.overlayItemAlerts,
+      csTarget: () => store.settings.csTarget,
+      hasProfile: (key) => Boolean(store.get().overlayProfiles[key]),
+      onMatchEnd: (rec) => {
+        store.addHistory(rec)
+        send('game:ended', rec)
+      },
+    },
   )
   lastShortcut = store.settings.overlayShortcut
-  store.onChange(() => {
+  store.onChange((data) => {
+    send('store:changed', data)
     draft?.refresh()
+    builds.reassemble()
+    overlayWindow.refreshSettings()
     void overlay.refresh()
     if (store.settings.overlayShortcut !== lastShortcut) {
       lastShortcut = store.settings.overlayShortcut

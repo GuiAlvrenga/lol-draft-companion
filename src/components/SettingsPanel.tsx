@@ -1,13 +1,13 @@
-import { BarChart3, Database, Keyboard, RefreshCw, SlidersHorizontal, Zap } from 'lucide-react'
+import { BarChart3, Database, Keyboard, LayoutGrid, RefreshCw, SlidersHorizontal, Trash2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatBytes, timeAgo } from '../lib/dd'
 import { toAccelerator } from '../lib/accelerator'
 import { useApp } from '../store/appStore'
-import { STATS_TIERS, type StatsTier } from '../../shared/types'
+import { OVERLAY_BLOCKS, STATS_TIERS, type Settings, type StatsTier } from '../../shared/types'
 import { SectionTitle, Toggle } from './ui'
 
 export function SettingsPanel() {
-  const { data, updateSettings, dataStatus, refreshData, lcu } = useApp()
+  const { data, updateSettings, dataStatus, refreshData, lcu, championsByKey } = useApp()
   const [recording, setRecording] = useState(false)
   const settings = data!.settings
 
@@ -46,10 +46,115 @@ export function SettingsPanel() {
               {recording ? 'Pressione…' : settings.overlayShortcut.replace(/\+/g, ' + ')}
             </button>
           </Row>
-          <Row label="Modo Compacto fixo" hint="Faixa mínima (item + skill) sempre visível na partida">
-            <Toggle label="Modo Compacto fixo" checked={settings.overlayCompactFixed} onChange={(v) => updateSettings({ overlayCompactFixed: v })} />
+          <Row label="Abrir ao iniciar a partida" hint="O atalho pode não funcionar com o jogo em foco">
+            <select
+              value={settings.overlayAutoOpen}
+              onChange={(e) => void updateSettings({ overlayAutoOpen: e.target.value as Settings['overlayAutoOpen'] })}
+              className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] outline-none focus:border-gold/50"
+            >
+              <option value="compact">Faixa fina</option>
+              <option value="full">Painel completo</option>
+              <option value="off">Não abrir</option>
+            </select>
           </Row>
-          <p className="mt-1 text-[11.5px] text-muted/80">Deixe o LoL em Modo Janela Sem Bordas para o overlay aparecer por cima do jogo.</p>
+          <Row label="Tamanho" hint={`${Math.round(settings.overlayScale * 100)}%`}>
+            <input
+              type="range"
+              min={0.7}
+              max={1.4}
+              step={0.1}
+              value={settings.overlayScale}
+              onChange={(e) => void updateSettings({ overlayScale: Number(e.target.value) })}
+              className="w-[120px] accent-[#d4af37]"
+            />
+          </Row>
+          <Row label="Opacidade do fundo" hint={`${Math.round(settings.overlayOpacity * 100)}%`}>
+            <input
+              type="range"
+              min={0.3}
+              max={1}
+              step={0.05}
+              value={settings.overlayOpacity}
+              onChange={(e) => void updateSettings({ overlayOpacity: Number(e.target.value) })}
+              className="w-[120px] accent-[#d4af37]"
+            />
+          </Row>
+          <Row label="Modo fantasma" hint="O clique passa direto para o jogo, até nos botões">
+            <Toggle label="Modo fantasma" checked={settings.overlayGhost} onChange={(v) => updateSettings({ overlayGhost: v })} />
+          </Row>
+          <Row label="Quando você morrer">
+            <select
+              value={settings.overlayDeadMode}
+              onChange={(e) => void updateSettings({ overlayDeadMode: e.target.value as Settings['overlayDeadMode'] })}
+              className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] outline-none focus:border-gold/50"
+            >
+              <option value="always">Mostrar sempre</option>
+              <option value="hideWhenDead">Esconder</option>
+              <option value="onlyWhenDead">Só mostrar morto</option>
+            </select>
+          </Row>
+          <Row label="Layout por momento" hint="Lane e skills até 14 min, depois itens e ameaças">
+            <Toggle label="Layout por momento" checked={settings.overlayPhaseLayout} onChange={(v) => updateSettings({ overlayPhaseLayout: v })} />
+          </Row>
+          <Row label="Avisos de item inimigo" hint='Ex.: "Syndra fechou Zhonya"'>
+            <Toggle label="Avisos de item inimigo" checked={settings.overlayItemAlerts} onChange={(v) => updateSettings({ overlayItemAlerts: v })} />
+          </Row>
+          <Row label="Meta de CS por minuto">
+            <input
+              type="number"
+              min={3}
+              max={12}
+              step={0.5}
+              value={settings.csTarget}
+              onChange={(e) => void updateSettings({ csTarget: Number(e.target.value) })}
+              className="w-[64px] rounded-md border border-border bg-surface px-2 py-1 text-right text-[12.5px] tabular-nums outline-none focus:border-gold/50"
+            />
+          </Row>
+          <button
+            type="button"
+            onClick={() => void updateSettings({ overlayPositions: {} })}
+            className="mt-1 text-[11.5px] text-gold hover:brightness-125"
+          >
+            Voltar o overlay para o canto superior esquerdo
+          </button>
+          <p className="mt-1 text-[11.5px] text-muted/80">Deixe o LoL em Modo Janela Sem Bordas. Arraste o overlay pela alça (⋮⋮) para mudar de lugar.</p>
+        </section>
+
+        <section>
+          <SectionTitle icon={<LayoutGrid size={13} />}>Blocos do Overlay</SectionTitle>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+            {OVERLAY_BLOCKS.map((b) => (
+              <label key={b.id} className="flex cursor-pointer items-center gap-2 text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={settings.overlayBlocks[b.id]}
+                  onChange={(e) => void updateSettings({ overlayBlocks: { ...settings.overlayBlocks, [b.id]: e.target.checked } })}
+                  className="accent-[#d4af37]"
+                />
+                {b.label}
+              </label>
+            ))}
+          </div>
+          <div className="mt-3 border-t border-border pt-2.5">
+            <div className="mb-1 text-[12px] font-medium">Perfis por campeão</div>
+            <p className="mb-1.5 text-[11.5px] text-muted">
+              Na partida, use o botão "Salvar layout deste campeão" (topo do app) para guardar os blocos e a posição atuais só para ele.
+            </p>
+            {Object.keys(data!.overlayProfiles).length === 0 ? (
+              <span className="text-[11.5px] text-muted/70">Nenhum perfil salvo.</span>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {Object.keys(data!.overlayProfiles).map((key) => (
+                  <span key={key} className="flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[11.5px]">
+                    {championsByKey[key]?.name ?? key}
+                    <button type="button" title="Remover perfil" onClick={() => void window.companion.overlay.removeProfile(key)} className="text-muted hover:text-negative">
+                      <Trash2 size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
         <section>

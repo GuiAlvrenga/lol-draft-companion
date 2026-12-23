@@ -127,7 +127,7 @@ describe('OverlayService', () => {
     skillPriority: ['W', 'Q', 'E'],
     skillOrder: ['W', 'Q', 'E', 'W', 'W', 'R', 'W', 'Q', 'W', 'Q', 'R', 'Q', 'Q', 'E', 'E', 'R', 'E', 'E'],
   }
-  const player = { id: 'p1', name: 'Mono', tag: 'KR1', alias: null, region: 'KR', tier: 'CHALLENGER', lp: 1500, games: 300, winRate: 58, rank: 1, build }
+  const player = { id: 'p1', kind: 'Mono', playRate: 0.8, proStreamer: null, vsComp: null, name: 'Faker', tag: 'KR1', alias: null, region: 'KR', tier: 'CHALLENGER', lp: 1500, games: 300, winRate: 58, rank: 1, build }
 
   function setup(live: { allGameData(): Promise<LiveGameData | null> }) {
     const loaded = { championKey: '268', lane: 'MIDDLE', players: [player], loading: false, error: null }
@@ -173,7 +173,7 @@ describe('OverlayService', () => {
     expect(s.note).toBe('Respeitar o lvl 6')
     expect(s.threats[0].name).toBe('Viego')
     expect(s.situational.map((x) => x.itemId)).toEqual([3157, 3135, 3102])
-    expect(s.players[0].label).toBe('Mono (KR • Desafiante)')
+    expect(s.players[0].label).toBe('Faker • Mono • KR Desafiante')
     expect(s.powerSpike).toContain('Syndra')
   })
 

@@ -1,6 +1,30 @@
-import { AlertTriangle, ChevronLeft, ChevronRight, Crosshair, Hammer, Maximize2, Minimize2, Pencil, Sparkles, Star, Swords, Zap } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bell,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Crosshair,
+  Flag,
+  GripVertical,
+  Hammer,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Shield,
+  Sparkles,
+  Star,
+  Swords,
+  Target,
+  Users,
+  X,
+  Zap,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { ChampionSummary, OverlayState, StaticData, ThreatInfo } from '../../shared/types'
+import type { ChampionSummary, LaneSide, ObjectiveCount, OverlayBlockId, OverlayBlocks, OverlayState, Settings, StaticData, StoreData, ThreatInfo } from '../../shared/types'
+import { DEFAULT_SETTINGS } from '../../shared/types'
 import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { championIcon } from '../lib/dd'
 import { laneLabel, verdictLabel } from '../lib/format'
@@ -9,8 +33,25 @@ import { laneLabel, verdictLabel } from '../lib/format'
  * Overlay in-game (janela transparente por cima do jogo).
  * O clique passa para o jogo, exceto sobre elementos marcados com data-interactive.
  */
+
+/** Antes dos 14 min o foco é a lane; depois, itens e ameaças. */
+const EARLY_HIDDEN: OverlayBlockId[] = ['teamGold', 'resists']
+const LATE_HIDDEN: OverlayBlockId[] = ['skills', 'spike', 'lane']
+const PHASE_SPLIT_SEC = 14 * 60
+
+function effectiveBlocks(settings: Settings, store: StoreData | null, state: OverlayState): OverlayBlocks {
+  const profile = state.myChampionKey ? store?.overlayProfiles[state.myChampionKey] : undefined
+  const base = { ...(profile?.blocks ?? settings.overlayBlocks) }
+  if (settings.overlayPhaseLayout) {
+    const hide = state.gameTime < PHASE_SPLIT_SEC ? EARLY_HIDDEN : LATE_HIDDEN
+    for (const b of hide) base[b] = false
+  }
+  return base
+}
+
 export function OverlayApp() {
   const [state, setState] = useState<OverlayState | null>(null)
+  const [store, setStore] = useState<StoreData | null>(null)
   const [champs, setChamps] = useState<Record<string, ChampionSummary>>({})
   const [sd, setSd] = useState<StaticData | null>(null)
   const myKey = state?.myChampionKey ?? null
@@ -19,7 +60,9 @@ export function OverlayApp() {
     document.documentElement.classList.add('overlay')
     const api = window.companion
     void api.overlay.getState().then(setState)
-    const off = api.overlay.onState(setState)
+    const offState = api.overlay.onState(setState)
+    void api.store.get().then(setStore)
+    const offStore = api.store.onChange(setStore)
     void api.data.getChampions().then((list) => setChamps(Object.fromEntries(list.map((c) => [c.key, c]))))
 
     // Click-through: só "pega" o mouse sobre botões e campos do painel.
@@ -33,7 +76,8 @@ export function OverlayApp() {
     }
     window.addEventListener('mousemove', onMove)
     return () => {
-      off()
+      offState()
+      offStore()
       window.removeEventListener('mousemove', onMove)
     }
   }, [])
@@ -43,36 +87,73 @@ export function OverlayApp() {
     void window.companion.data.getStatic().then((s) => s && setSd(s))
   }, [myKey])
 
+  const settings = store?.settings ?? DEFAULT_SETTINGS
+  useEffect(() => {
+    document.documentElement.style.setProperty('--overlay-alpha', String(settings.overlayOpacity))
+    document.documentElement.classList.toggle('ghost', settings.overlayGhost)
+  }, [settings.overlayOpacity, settings.overlayGhost])
+
   if (!state) return null
-  return state.compact ? <CompactStrip state={state} champs={champs} sd={sd} /> : <FullPanel state={state} champs={champs} sd={sd} />
+  const blocks = effectiveBlocks(settings, store, state)
+  return (
+    <>
+      {state.compact ? (
+        <CompactStrip state={state} champs={champs} sd={sd} settings={settings} />
+      ) : (
+        <FullPanel state={state} champs={champs} sd={sd} settings={settings} blocks={blocks} />
+      )}
+      <Alerts alerts={state.alerts} compact={state.compact} />
+    </>
+  )
 }
 
 // ---------------------------------------------------------------------------
 
-function CompactStrip({ state, champs, sd }: { state: OverlayState; champs: Record<string, ChampionSummary>; sd: StaticData | null }) {
-  const me = state.myChampionKey ? champs[state.myChampionKey] : undefined
+function DragHandle({ size = 14 }: { size?: number }) {
   return (
-    <div className="glass flex h-full items-center gap-3 rounded-xl border border-gold/30 px-3">
+    <span data-interactive className="drag-handle flex cursor-move items-center text-muted/70 hover:text-gold" title="Arraste para mudar o overlay de lugar">
+      <GripVertical size={size} />
+    </span>
+  )
+}
+
+function CompactStrip({ state, champs, sd, settings }: { state: OverlayState; champs: Record<string, ChampionSummary>; sd: StaticData | null; settings: Settings }) {
+  const me = state.myChampionKey ? champs[state.myChampionKey] : undefined
+  const buy = state.buyAlert
+  return (
+    <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy ? 'buy-glow border-gold' : 'border-gold/30'}`}>
+      <DragHandle />
       <ChampImg champ={me} version={sd?.version ?? null} size={36} />
-      <div className="flex items-center gap-2">
-        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted">Próximo item</span>
-        {state.nextItem ? (
+      <div className="flex min-w-0 items-center gap-2">
+        {buy ? (
           <>
-            <ItemIcon id={state.nextItem.id} sd={sd} size={30} />
-            <span className={`text-[12px] tabular-nums ${state.nextItem.missing === 0 ? 'text-positive' : 'text-gold'}`}>
-              {state.nextItem.missing === 0 ? 'Pode comprar' : `Falta: ${state.nextItem.missing.toLocaleString('pt-BR')}`}
+            <ItemIcon id={buy.itemId} sd={sd} size={30} />
+            <span className="truncate text-[12px] font-semibold text-gold">
+              {buy.full ? 'Pode comprar!' : `Dá para: ${sd?.items[String(buy.itemId)]?.name ?? 'componente'}`}
             </span>
           </>
+        ) : state.nextItem ? (
+          <>
+            <ItemIcon id={state.nextItem.id} sd={sd} size={30} />
+            <span className="text-[12px] tabular-nums text-gold">Falta: {state.nextItem.missing.toLocaleString('pt-BR')}</span>
+          </>
         ) : (
-          <span className="text-[12px] text-muted">Build completa</span>
+          <span className="text-[12px] text-muted">{state.build ? 'Build completa' : 'Carregando build…'}</span>
         )}
       </div>
       <span className="h-8 w-px bg-border" />
-      <div className="flex items-center gap-2">
-        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted">Próxima skill</span>
+      <div className="flex items-center gap-1.5">
         {state.nextSkill && me ? <AbilityIcon champKey={me.key} skill={state.nextSkill} sd={sd} size={28} /> : <span className="text-muted">—</span>}
         {state.nextSkill && <span className="text-[13px] font-bold text-gold">{state.nextSkill}</span>}
       </div>
+      {state.cs && settings.overlayBlocks.cs && (
+        <>
+          <span className="h-8 w-px bg-border" />
+          <span className={`text-[12px] tabular-nums ${state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-muted'}`} title={`Meta: ${state.cs.target} CS/min`}>
+            {state.cs.perMin.toFixed(1)} CS/min
+          </span>
+        </>
+      )}
       <button
         type="button"
         data-interactive
@@ -88,7 +169,19 @@ function CompactStrip({ state, champs, sd }: { state: OverlayState; champs: Reco
 
 // ---------------------------------------------------------------------------
 
-function FullPanel({ state, champs, sd }: { state: OverlayState; champs: Record<string, ChampionSummary>; sd: StaticData | null }) {
+function FullPanel({
+  state,
+  champs,
+  sd,
+  settings,
+  blocks,
+}: {
+  state: OverlayState
+  champs: Record<string, ChampionSummary>
+  sd: StaticData | null
+  settings: Settings
+  blocks: OverlayBlocks
+}) {
   const me = state.myChampionKey ? champs[state.myChampionKey] : undefined
   const enemy = state.enemyKey ? champs[state.enemyKey] : undefined
   const build = state.build
@@ -99,163 +192,374 @@ function FullPanel({ state, champs, sd }: { state: OverlayState; champs: Record<
   return (
     <div className="glass flex h-full flex-col overflow-hidden rounded-2xl border border-gold/30 text-text">
       {/* Cabeçalho */}
-      <header className="flex items-center gap-4 border-b border-border px-5 py-3.5">
-        <ChampImg champ={me} version={sd?.version ?? null} size={42} round />
+      <header className="flex items-center gap-3 border-b border-border px-4 py-3">
+        <DragHandle size={16} />
+        <ChampImg champ={me} version={sd?.version ?? null} size={40} round />
         <div className="min-w-0">
-          <div className="truncate text-[17px] font-semibold">
+          <div className="truncate text-[16px] font-semibold">
             {me?.name ?? 'Seu campeão'} {state.myLane && <>• {laneLabel[state.myLane]}</>} <span className="font-normal text-muted">vs</span> {enemy?.name ?? '?'}
           </div>
-          {state.verdict !== 'UNKNOWN' && (
-            <span className={`mt-0.5 inline-block rounded border px-1.5 text-[10.5px] ${verdictTone}`}>
-              {verdictLabel(state.verdict, me?.name ?? null, enemy?.name ?? null)}
-              {state.matchupWr !== null && ` (${state.matchupWr.toFixed(1)}%)`}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {state.verdict !== 'UNKNOWN' && (
+              <span className={`inline-block rounded border px-1.5 text-[10.5px] ${verdictTone}`}>
+                {verdictLabel(state.verdict, me?.name ?? null, enemy?.name ?? null)}
+                {state.matchupWr !== null && ` (${state.matchupWr.toFixed(1)}%)`}
+              </span>
+            )}
+            {state.profileActive && <span className="rounded border border-border px-1.5 text-[10px] text-muted">Perfil do campeão</span>}
+          </div>
         </div>
 
-        <div className="mx-auto flex items-center gap-1 rounded-lg border border-gold/50 bg-gold/[0.06] px-1.5 py-1">
-          <IconBtn title="Player anterior" onClick={() => void window.companion.overlay.cyclePlayer(-1)} disabled={state.players.length < 2}>
+        <div className="mx-auto flex min-w-0 items-center gap-1 rounded-lg border border-gold/50 bg-gold/[0.06] px-1.5 py-1">
+          <IconBtn title="Build anterior" onClick={() => void window.companion.overlay.cyclePlayer(-1)} disabled={state.players.length < 2}>
             <ChevronLeft size={15} />
           </IconBtn>
-          <span className="flex items-center gap-1.5 px-1 text-[13px]">
-            <Swords size={13} className="text-gold" />
-            Build: {player ? player.label : 'carregando…'}
+          <span className="flex min-w-0 items-center gap-1.5 px-1 text-[12.5px]">
+            <Swords size={13} className="shrink-0 text-gold" />
+            <span className="truncate">Build: {player ? player.label : 'carregando…'}</span>
+            {state.players.length > 1 && (
+              <span className="shrink-0 text-[10.5px] text-muted">
+                {state.playerIndex + 1}/{state.players.length}
+              </span>
+            )}
           </span>
-          <IconBtn title="Próximo player" onClick={() => void window.companion.overlay.cyclePlayer(1)} disabled={state.players.length < 2}>
+          <IconBtn title="Próxima build" onClick={() => void window.companion.overlay.cyclePlayer(1)} disabled={state.players.length < 2}>
             <ChevronRight size={15} />
           </IconBtn>
         </div>
 
+        <div className="flex items-center gap-1">
+          <IconBtn title="Diminuir" onClick={() => void window.companion.overlay.zoom(-1)} disabled={settings.overlayScale <= 0.7}>
+            <ZoomOut size={14} />
+          </IconBtn>
+          <IconBtn title="Aumentar" onClick={() => void window.companion.overlay.zoom(1)} disabled={settings.overlayScale >= 1.4}>
+            <ZoomIn size={14} />
+          </IconBtn>
+        </div>
         <button
           type="button"
           data-interactive
           onClick={() => void window.companion.overlay.setCompact(true)}
-          className="flex items-center gap-1.5 rounded-lg border border-border bg-surface/60 px-3 py-1.5 text-[12.5px] hover:border-gold/50"
+          className="flex items-center gap-1.5 rounded-lg border border-border bg-surface/60 px-2.5 py-1.5 text-[12px] hover:border-gold/50"
         >
           <Minimize2 size={13} /> Compacto
         </button>
         <button
           type="button"
           data-interactive
+          title={`Ocultar (${settings.overlayShortcut})`}
           onClick={() => void window.companion.overlay.hide()}
-          className="flex items-center gap-1.5 rounded-lg border border-border bg-surface/60 px-3 py-1.5 text-[12.5px] hover:border-gold/50"
+          className="flex items-center gap-1.5 rounded-lg border border-border bg-surface/60 px-2 py-1.5 text-[12px] hover:border-gold/50"
         >
-          <kbd className="rounded bg-surface-2 px-1 text-[10.5px] text-muted">{shortcutLabel()}</kbd> Ocultar
+          <X size={14} />
         </button>
       </header>
 
       <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
         {/* Coluna esquerda */}
-        <div className="flex min-h-0 flex-col gap-3.5 overflow-hidden px-5 py-4">
-          <Section icon={<Hammer size={13} />} title="Build Core & Inicial">
-            {build ? (
-              <>
-                <div className="mb-2 flex items-center gap-2">
-                  <Chip label="Inicial">
-                    {build.startItems.slice(0, 3).map((id, i) => (
-                      <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={24} owned={state.owned.includes(id)} />
-                    ))}
-                  </Chip>
-                  {build.boots && (
-                    <Chip label="Botas">
-                      <ItemIcon id={build.boots} sd={sd} size={24} owned={state.owned.includes(build.boots)} />
+        <div className="flex min-h-0 flex-col gap-3 overflow-hidden px-4 py-3">
+          {blocks.build && (
+            <Section icon={<Hammer size={13} />} title="Build Core & Inicial">
+              {build ? (
+                <>
+                  <div className="mb-2 flex items-center gap-2">
+                    <Chip label="Inicial">
+                      {build.startItems.slice(0, 3).map((id, i) => (
+                        <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={22} owned={state.owned.includes(id)} />
+                      ))}
                     </Chip>
+                    {build.boots && (
+                      <Chip label="Botas">
+                        <ItemIcon id={build.boots} sd={sd} size={22} owned={state.owned.includes(build.boots)} />
+                      </Chip>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    {build.coreItems.map((id) => {
+                      const owned = state.owned.includes(id)
+                      const next = state.nextItem?.id === id
+                      const canBuy = next && state.buyAlert?.full
+                      return (
+                        <div
+                          key={id}
+                          className={`relative flex flex-1 flex-col items-center rounded-lg border p-1.5 ${
+                            canBuy ? 'buy-glow border-gold' : owned || next ? 'border-gold/70 bg-gold/[0.05]' : 'border-border bg-surface/50'
+                          }`}
+                        >
+                          <ItemIcon id={id} sd={sd} size={34} owned={owned} />
+                          {next && state.nextItem && (
+                            <span className="mt-1 rounded bg-base/80 px-1 text-[10px] tabular-nums text-gold">
+                              {state.nextItem.missing === 0 ? 'Pode comprar!' : `Falta: ${state.nextItem.missing.toLocaleString('pt-BR')}`}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {state.buyAlert && !state.buyAlert.full && (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gold">
+                      <Bell size={11} /> Dá para comprar {sd?.items[String(state.buyAlert.itemId)]?.name ?? 'um componente'} agora
+                    </div>
                   )}
-                </div>
-                <div className="flex gap-2">
-                  {build.coreItems.map((id) => {
-                    const owned = state.owned.includes(id)
-                    const next = state.nextItem?.id === id
-                    return (
-                      <div
-                        key={id}
-                        className={`relative flex flex-1 flex-col items-center rounded-lg border p-2 ${owned || next ? 'border-gold/70 bg-gold/[0.05]' : 'border-border bg-surface/50'}`}
-                      >
-                        <ItemIcon id={id} sd={sd} size={36} owned={owned} />
-                        {next && state.nextItem && (
-                          <span className="mt-1 rounded bg-base/80 px-1 text-[10px] tabular-nums text-gold">
-                            {state.nextItem.missing === 0 ? 'Pode comprar' : `Falta: ${state.nextItem.missing.toLocaleString('pt-BR')} ouro`}
-                          </span>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </>
-            ) : (
-              <Muted>Carregando a build dos Monos…</Muted>
-            )}
-          </Section>
+                </>
+              ) : (
+                <Muted>Carregando a build dos Monos…</Muted>
+              )}
+            </Section>
+          )}
 
-          {build?.runes && (
+          {blocks.runes && build?.runes && (
             <Section icon={<Sparkles size={13} />} title="Runas Ativas">
               <RunesRow page={build.runes} sd={sd} compact />
             </Section>
           )}
 
-          {build && me && (
+          {blocks.skills && build && me && (
             <Section icon={<Pencil size={13} />} title={`Ordem de Skills ${build.skillPriority.length ? `• ${build.skillPriority.join(' > ')}` : ''}`}>
-              <div className="flex gap-[3px]">
-                {build.skillOrder.map((skill, i) => {
-                  const lvl = i + 1
-                  const spent = Object.values(state.abilityLevels).reduce((a, b) => a + b, 0)
-                  const isNext = i === spent && lvl <= state.level
-                  const done = i < spent
-                  return (
-                    <div
-                      key={lvl}
-                      title={`Nível ${lvl}: ${skill}`}
-                      className={`flex flex-1 flex-col items-center rounded-[4px] border py-0.5 text-[10px] tabular-nums ${
-                        isNext ? 'border-gold bg-gold/20 text-gold' : lvl === state.level ? 'border-gold/50 text-text' : done ? 'border-border text-muted' : 'border-border text-muted/60'
-                      }`}
-                    >
-                      <span>{lvl}</span>
-                      <span className={`font-bold ${isNext ? 'text-gold' : done ? 'text-text/70' : ''}`}>{skill}</span>
-                    </div>
-                  )
-                })}
-              </div>
+              <SkillLine state={state} />
             </Section>
           )}
 
-          {state.powerSpike && (
+          {blocks.lane && state.lane?.enemy && (
+            <LaneCompare me={state.lane.me} enemy={state.lane.enemy} champs={champs} sd={sd} cs={blocks.cs ? state.cs : null} />
+          )}
+          {blocks.cs && state.cs && !(blocks.lane && state.lane?.enemy) && (
+            <div className="flex items-center gap-2 text-[12px]">
+              <Target size={13} className="text-gold" />
+              <span className={state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-text'}>{state.cs.perMin.toFixed(1)} CS/min</span>
+              <span className="text-muted">meta {state.cs.target}</span>
+            </div>
+          )}
+
+          {blocks.spike && state.powerSpike && (
             <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface/50 px-3 py-2 text-[12px]">
               <Zap size={13} className="text-gold" />
-              <span className="font-semibold uppercase tracking-wider text-gold">Power Spike</span>
+              <span className="font-semibold uppercase tracking-wider text-gold">Spike</span>
               <span className="h-3.5 w-px bg-border" />
               <span className="min-w-0 flex-1 leading-snug">{state.powerSpike}</span>
               {state.laneGold && <GoldBar me={state.laneGold.me} enemy={state.laneGold.enemy} />}
             </div>
           )}
 
-          <NoteBox state={state} enemyName={enemy?.name ?? null} />
+          {blocks.note && <NoteBox state={state} enemyName={enemy?.name ?? null} />}
         </div>
 
         {/* Coluna direita */}
-        <div className="flex min-h-0 flex-col gap-3.5 overflow-hidden px-5 py-4">
-          <Section icon={<Crosshair size={13} />} title="Radar de Ameaças (ao vivo)">
-            <div className="flex flex-col gap-2">
-              {state.threats.slice(0, 3).map((t, i) => (
-                <ThreatRow key={`${t.championKey}-${i}`} t={t} top={i === 0} champ={champs[t.championKey]} sd={sd} />
-              ))}
-              {state.threats.length === 0 && <Muted>Aguardando dados da partida…</Muted>}
-            </div>
-          </Section>
+        <div className="flex min-h-0 flex-col gap-3 overflow-hidden px-4 py-3">
+          {blocks.radar && (
+            <Section icon={<Crosshair size={13} />} title="Radar de Ameaças (ao vivo)">
+              <div className="flex flex-col gap-1.5">
+                {state.threats.slice(0, 3).map((t, i) => (
+                  <ThreatRow key={`${t.championKey}-${i}`} t={t} top={i === 0} champ={champs[t.championKey]} sd={sd} />
+                ))}
+                {state.threats.length === 0 && <Muted>Aguardando dados da partida…</Muted>}
+              </div>
+            </Section>
+          )}
 
-          <Section icon={<Star size={13} />} title="Situacionais Recomendados">
-            <div className="flex flex-col gap-2">
-              {state.situational.map((s) => (
-                <div key={s.itemId} className="flex items-center gap-3 rounded-lg border border-border bg-surface/50 px-3 py-2">
-                  <ItemIcon id={s.itemId} sd={sd} size={30} owned={false} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{sd?.items[String(s.itemId)]?.name ?? s.itemId}</span>
-                  <span className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10.5px] text-gold">{s.reason}</span>
-                </div>
-              ))}
-              {state.situational.length === 0 && <Muted>Nada urgente agora: siga a build core.</Muted>}
-            </div>
-          </Section>
+          {blocks.situational && (
+            <Section icon={<Star size={13} />} title="Situacionais Recomendados">
+              <div className="flex flex-col gap-1.5">
+                {state.situational.map((s) => (
+                  <div key={s.itemId} className="flex items-center gap-2.5 rounded-lg border border-border bg-surface/50 px-2.5 py-1.5">
+                    <ItemIcon id={s.itemId} sd={sd} size={26} />
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{sd?.items[String(s.itemId)]?.name ?? s.itemId}</span>
+                    <span className="shrink-0 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10.5px] text-gold">{s.reason}</span>
+                  </div>
+                ))}
+                {state.situational.length === 0 && <Muted>Nada urgente agora: siga a build core.</Muted>}
+              </div>
+            </Section>
+          )}
+
+          {blocks.resists && state.resists && (state.resists.armor.length > 0 || state.resists.mr.length > 0) && (
+            <Section icon={<Shield size={13} />} title="Resistências inimigas">
+              <div className="space-y-1 text-[11.5px]">
+                {state.resists.armor.length > 0 && (
+                  <div className="truncate">
+                    <span className="text-muted">Armadura:</span> {state.resists.armor.map((r) => `${r.name}${r.count > 1 ? ` (${r.count})` : ''}`).join(', ')}
+                  </div>
+                )}
+                {state.resists.mr.length > 0 && (
+                  <div className="truncate">
+                    <span className="text-muted">Resist. mágica:</span> {state.resists.mr.map((r) => `${r.name}${r.count > 1 ? ` (${r.count})` : ''}`).join(', ')}
+                  </div>
+                )}
+                {state.resists.tip && <div className="font-medium text-gold">{state.resists.tip}</div>}
+              </div>
+            </Section>
+          )}
+
+          {blocks.teamGold && state.teamGold && <TeamGold tg={state.teamGold} />}
+
+          {blocks.objectives && state.objectives && <Objectives ally={state.objectives.ally} enemy={state.objectives.enemy} />}
         </div>
       </div>
+    </div>
+  )
+}
+
+function SkillLine({ state }: { state: OverlayState }) {
+  const build = state.build!
+  const spent = Object.values(state.abilityLevels).reduce((a, b) => a + b, 0)
+  return (
+    <div className="flex gap-[3px]">
+      {build.skillOrder.map((skill, i) => {
+        const lvl = i + 1
+        const isNext = i === spent && lvl <= state.level
+        const done = i < spent
+        return (
+          <div
+            key={lvl}
+            title={`Nível ${lvl}: ${skill}`}
+            className={`flex flex-1 flex-col items-center rounded-[4px] border py-0.5 text-[10px] tabular-nums ${
+              isNext ? 'border-gold bg-gold/20 text-gold' : lvl === state.level ? 'border-gold/50 text-text' : done ? 'border-border text-muted' : 'border-border text-muted/60'
+            }`}
+          >
+            <span>{lvl}</span>
+            <span className={`font-bold ${isNext ? 'text-gold' : done ? 'text-text/70' : ''}`}>{skill}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function LaneCompare({
+  me,
+  enemy,
+  champs,
+  sd,
+  cs,
+}: {
+  me: LaneSide
+  enemy: LaneSide
+  champs: Record<string, ChampionSummary>
+  sd: StaticData | null
+  cs: OverlayState['cs']
+}) {
+  const rows: { label: string; a: number; b: number; fmt?: (n: number) => string }[] = [
+    { label: 'Nível', a: me.level, b: enemy.level },
+    { label: 'CS', a: me.cs, b: enemy.cs },
+    { label: 'KDA', a: me.kills + me.assists - me.deaths, b: enemy.kills + enemy.assists - enemy.deaths, fmt: () => '' },
+    { label: 'Itens', a: me.itemGold, b: enemy.itemGold, fmt: (n) => `${(n / 1000).toFixed(1)}k` },
+  ]
+  return (
+    <section className="rounded-lg border border-border bg-surface/50 px-3 py-2">
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
+        <Users size={13} /> Você vs {champs[enemy.championKey]?.name ?? 'oponente'}
+        {cs && (
+          <span className={`ml-auto normal-case tracking-normal ${cs.perMin >= cs.target ? 'text-positive' : 'text-muted'}`}>
+            {cs.perMin.toFixed(1)} CS/min <span className="text-muted">(meta {cs.target})</span>
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-3">
+        <ChampImg champ={champs[me.championKey]} version={sd?.version ?? null} size={24} round />
+        <div className="grid flex-1 grid-cols-4 gap-2">
+          {rows.map((r) => {
+            const diff = r.a - r.b
+            const tone = diff > 0 ? 'text-positive' : diff < 0 ? 'text-negative' : ''
+            return (
+              <div key={r.label} className="text-center">
+                <div className="text-[10px] uppercase text-muted">{r.label}</div>
+                <div className="text-[12px] tabular-nums">
+                  {r.label === 'KDA' ? (
+                    <>
+                      <span className={tone}>
+                        {me.kills}/{me.deaths}/{me.assists}
+                      </span>
+                      <span className="text-muted"> × </span>
+                      {enemy.kills}/{enemy.deaths}/{enemy.assists}
+                    </>
+                  ) : (
+                    <>
+                      <span className={tone}>{(r.fmt ?? String)(r.a)}</span>
+                      <span className="text-muted"> × </span>
+                      {(r.fmt ?? String)(r.b)}
+                    </>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        <ChampImg champ={champs[enemy.championKey]} version={sd?.version ?? null} size={24} round />
+      </div>
+    </section>
+  )
+}
+
+function TeamGold({ tg }: { tg: NonNullable<OverlayState['teamGold']> }) {
+  const total = Math.max(1, tg.ally + tg.enemy)
+  return (
+    <Section icon={<Coins size={13} />} title="Ouro em itens">
+      <div className="mb-1.5 flex items-center gap-2 text-[11.5px] tabular-nums">
+        <span className="text-gold">{(tg.ally / 1000).toFixed(1)}k</span>
+        <span className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-negative/60">
+          <span className="bg-gold" style={{ width: `${(tg.ally / total) * 100}%` }} />
+        </span>
+        <span className="text-negative">{(tg.enemy / 1000).toFixed(1)}k</span>
+      </div>
+      <div className="grid grid-cols-5 gap-1 text-center text-[10.5px] tabular-nums">
+        {tg.lanes.map((l) => {
+          const d = l.ally - l.enemy
+          return (
+            <div key={l.lane} className="rounded border border-border bg-surface/40 py-0.5">
+              <div className="text-muted">{laneLabel[l.lane]}</div>
+              <div className={d > 300 ? 'text-positive' : d < -300 ? 'text-negative' : 'text-muted'}>
+                {d >= 0 ? '+' : ''}
+                {(d / 1000).toFixed(1)}k
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </Section>
+  )
+}
+
+const DRAGON_PT: Record<string, string> = {
+  Fire: 'Infernal',
+  Earth: 'Montanha',
+  Water: 'Oceano',
+  Air: 'Nuvem',
+  Hextech: 'Hextec',
+  Chemtech: 'Quimtec',
+  Elder: 'Ancião',
+}
+
+function Objectives({ ally, enemy }: { ally: ObjectiveCount; enemy: ObjectiveCount }) {
+  const row = (label: string, o: ObjectiveCount, tone: string) => (
+    <div className="flex items-center gap-2.5 text-[11.5px]">
+      <span className={`w-[58px] font-medium ${tone}`}>{label}</span>
+      <span title={o.dragons.map((d) => DRAGON_PT[d] ?? d).join(', ') || 'nenhum'}>Dragões {o.dragons.length}</span>
+      <span>Barão {o.barons}</span>
+      <span>Arauto {o.heralds}</span>
+      <span>Larvas {o.grubs}</span>
+      <span>Torres {o.towers}</span>
+      {o.inhibs > 0 && <span>Inib. {o.inhibs}</span>}
+    </div>
+  )
+  return (
+    <Section icon={<Flag size={13} />} title="Objetivos">
+      <div className="space-y-1 tabular-nums">
+        {row('Seu time', ally, 'text-gold')}
+        {row('Inimigo', enemy, 'text-negative')}
+      </div>
+    </Section>
+  )
+}
+
+function Alerts({ alerts, compact }: { alerts: OverlayState['alerts']; compact: boolean }) {
+  if (!alerts.length || compact) return null
+  return (
+    <div className="pointer-events-none fixed bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5">
+      {alerts.map((a) => (
+        <div key={a.id} className="glass rounded-lg border border-gold/60 px-3 py-1.5 text-[12px] font-medium text-gold">
+          {a.text}
+        </div>
+      ))}
     </div>
   )
 }
@@ -263,13 +567,13 @@ function FullPanel({ state, champs, sd }: { state: OverlayState; champs: Record<
 function ThreatRow({ t, top, champ, sd }: { t: ThreatInfo; top: boolean; champ?: ChampionSummary; sd: StaticData | null }) {
   const gold = t.goldDiff >= 0 ? `+${(t.goldDiff / 1000).toFixed(1)}k ouro` : `${(t.goldDiff / 1000).toFixed(1)}k ouro`
   return (
-    <div className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${top ? 'border-gold bg-gold/[0.07]' : 'border-border bg-surface/50'}`}>
-      <ChampImg champ={champ} version={sd?.version ?? null} size={34} round />
+    <div className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 ${top ? 'border-gold bg-gold/[0.07]' : 'border-border bg-surface/50'}`}>
+      <ChampImg champ={champ} version={sd?.version ?? null} size={30} round />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-semibold">
+        <div className="truncate text-[12.5px] font-semibold">
           {t.name} {t.lane && <span className="font-normal text-muted">({laneLabel[t.lane]})</span>}
         </div>
-        <div className="truncate text-[11.5px] text-muted">
+        <div className="truncate text-[11px] text-muted">
           <span className="tabular-nums text-text/90">
             {t.kills}/{t.deaths}/{t.assists}
           </span>
@@ -278,7 +582,7 @@ function ThreatRow({ t, top, champ, sd }: { t: ThreatInfo; top: boolean; champ?:
       </div>
       <div className="flex gap-1">
         {t.items.slice(0, 3).map((id, i) => (
-          <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={24} />
+          <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={22} />
         ))}
       </div>
     </div>
@@ -343,7 +647,7 @@ function NoteBox({ state, enemyName }: { state: OverlayState; enemyName: string 
           placeholder={`Dica para a matchup vs ${enemyName ?? '?'}`}
         />
       ) : (
-        <div className="rounded-lg border-l-2 border-gold bg-surface/60 px-3 py-2 text-[12.5px]">
+        <div className="rounded-lg border-l-2 border-gold bg-surface/60 px-3 py-1.5 text-[12px]">
           {state.note || <span className="text-muted">{state.enemyKey ? 'Sem nota para esta matchup.' : 'Oponente de rota não identificado.'}</span>}
         </div>
       )}
@@ -357,7 +661,7 @@ function GoldBar({ me, enemy }: { me: number; enemy: number }) {
   const total = Math.max(1, me + enemy)
   const mine = Math.round((me / total) * 100)
   return (
-    <span className="flex w-[70px] shrink-0 overflow-hidden rounded-full bg-negative/60" title={`Ouro estimado: você ${me} vs ${enemy}`}>
+    <span className="flex w-[64px] shrink-0 overflow-hidden rounded-full bg-negative/60" title={`Ouro estimado: você ${me} vs ${enemy}`}>
       <span className="h-1.5 bg-gold" style={{ width: `${mine}%` }} />
     </span>
   )
@@ -366,7 +670,7 @@ function GoldBar({ me, enemy }: { me: number; enemy: number }) {
 function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
+      <h3 className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
         {icon}
         {title}
       </h3>
@@ -377,8 +681,8 @@ function Section({ icon, title, children }: { icon: React.ReactNode; title: stri
 
 function Chip({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-1 items-center gap-2 rounded-lg border border-border bg-surface/50 px-2.5 py-1.5">
-      <span className="text-[12.5px]">{label}</span>
+    <div className="flex flex-1 items-center gap-2 rounded-lg border border-border bg-surface/50 px-2.5 py-1">
+      <span className="text-[12px]">{label}</span>
       <div className="ml-auto flex gap-1">{children}</div>
     </div>
   )
@@ -415,13 +719,4 @@ function ChampImg({ champ, version, size, round }: { champ?: ChampionSummary; ve
 
 function Muted({ children }: { children: React.ReactNode }) {
   return <p className="text-[12px] text-muted">{children}</p>
-}
-
-let cachedShortcut = 'Ctrl+X'
-void window.companion?.store
-  .get()
-  .then((d) => (cachedShortcut = d.settings.overlayShortcut))
-  .catch(() => undefined)
-function shortcutLabel(): string {
-  return cachedShortcut
 }

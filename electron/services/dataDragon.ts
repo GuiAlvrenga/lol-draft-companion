@@ -146,7 +146,7 @@ export class DataDragon {
         this.readData(version, 'summoner'),
         this.readData(version, 'runesReforged'),
       ])) as [
-        { data: Record<string, { name: string; gold: { total: number }; image: { full: string }; tags: string[]; description: string; maps?: Record<string, boolean> }> },
+        { data: Record<string, { name: string; gold: { total: number }; image: { full: string }; tags: string[]; description: string; from?: string[]; maps?: Record<string, boolean> }> },
         { data: Record<string, { key: string; name: string; image: { full: string } }> },
         { id: number; name: string; icon: string; slots: { runes: { id: number; name: string; icon: string }[] }[] }[],
       ]
@@ -154,7 +154,7 @@ export class DataDragon {
       for (const [id, it] of Object.entries(items.data)) {
         // Marca anti-cura pela descrição (não existe tag para isso no Data Dragon).
         const tags = /Feridas Dolorosas|Grievous/i.test(it.description) ? [...it.tags, 'AntiHeal'] : it.tags
-        out.items[id] = { name: it.name, gold: it.gold.total, image: it.image.full, tags }
+        out.items[id] = { name: it.name, gold: it.gold.total, image: it.image.full, tags, from: (it.from ?? []).map(Number) }
       }
       for (const sp of Object.values(spells.data)) out.spells[sp.key] = { name: sp.name, image: sp.image.full }
       for (const style of Array.isArray(runes) ? runes : []) {

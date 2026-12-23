@@ -1,4 +1,4 @@
-import { Gamepad2, Minus, Square, X } from 'lucide-react'
+import { Ghost, Gamepad2, LayoutTemplate, Minus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { GameStatus } from '../../shared/types'
 import { useApp, type Screen } from '../store/appStore'
@@ -7,6 +7,7 @@ import { Toggle } from './ui'
 const TABS: { id: Screen; label: string }[] = [
   { id: 'hub', label: 'Hub' },
   { id: 'draft', label: 'Draft' },
+  { id: 'history', label: 'Histórico' },
   { id: 'notes', label: 'Notas' },
 ]
 
@@ -103,9 +104,13 @@ function GameChip() {
     void window.companion.overlay.getGameStatus().then(setStatus)
     return window.companion.overlay.onGameStatus(setStatus)
   }, [])
+  const ghost = useApp((s) => s.data?.settings.overlayGhost ?? false)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const [saved, setSaved] = useState(false)
   if (!status?.inGame) return null
   const open = status.mode === 'full'
   return (
+    <div className="no-drag flex items-center gap-1.5">
     <button
       type="button"
       onClick={() => void window.companion.overlay.toggle()}
@@ -117,5 +122,26 @@ function GameChip() {
       <Gamepad2 size={13} />
       Em partida • {open ? 'Fechar overlay' : 'Abrir overlay'} {status.shortcutOk ? `(${status.shortcut})` : '(atalho indisponível)'}
     </button>
+      <button
+        type="button"
+        title={ghost ? 'Modo fantasma ligado: clique para desligar' : 'Ligar modo fantasma (o clique passa direto para o jogo)'}
+        onClick={() => void updateSettings({ overlayGhost: !ghost })}
+        className={`grid h-7 w-7 place-items-center rounded-md border ${ghost ? 'border-gold/50 bg-gold/15 text-gold' : 'border-border text-muted hover:text-text'}`}
+      >
+        <Ghost size={13} />
+      </button>
+      <button
+        type="button"
+        title="Salvar layout deste campeão (blocos e posição do overlay)"
+        onClick={() => {
+          void window.companion.overlay.saveProfile()
+          setSaved(true)
+          setTimeout(() => setSaved(false), 2000)
+        }}
+        className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-muted hover:text-text"
+      >
+        <LayoutTemplate size={12} /> {saved ? 'Salvo!' : 'Salvar layout'}
+      </button>
+    </div>
   )
 }

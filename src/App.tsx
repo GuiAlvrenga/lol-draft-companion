@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { TopBar } from './components/TopBar'
 import { HubScreen } from './screens/HubScreen'
 import { DraftScreen } from './screens/DraftScreen'
+import { HistoryScreen } from './screens/HistoryScreen'
 import { NotesScreen } from './screens/NotesScreen'
 import { useApp } from './store/appStore'
 
@@ -22,6 +23,8 @@ export function App() {
           <HubScreen />
         ) : screen === 'draft' ? (
           <DraftScreen />
+        ) : screen === 'history' ? (
+          <HistoryScreen />
         ) : (
           <NotesScreen />
         )}

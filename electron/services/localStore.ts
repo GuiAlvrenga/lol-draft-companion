@@ -1,6 +1,18 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { DEFAULT_SETTINGS, STATS_TIERS, type PoolEntry, type Settings, type StoreData } from '../../shared/types'
+import {
+  DEFAULT_OVERLAY_BLOCKS,
+  DEFAULT_SETTINGS,
+  STATS_TIERS,
+  type FavoriteBuild,
+  type MatchRecord,
+  type OverlayBlockId,
+  type OverlayBlocks,
+  type OverlayProfile,
+  type PoolEntry,
+  type Settings,
+  type StoreData,
+} from '../../shared/types'
 
 /**
  * Persistência local simples em JSON (userData/store.json).
@@ -57,6 +69,32 @@ export class LocalStore {
     return this.data.settings
   }
 
+  setFavorite(championKey: string, fav: FavoriteBuild | null): void {
+    const favorites = { ...this.data.favorites }
+    if (fav) favorites[championKey] = fav
+    else delete favorites[championKey]
+    this.data = { ...this.data, favorites }
+    this.save()
+  }
+
+  setProfile(championKey: string, profile: OverlayProfile | null): void {
+    const overlayProfiles = { ...this.data.overlayProfiles }
+    if (profile) overlayProfiles[championKey] = profile
+    else delete overlayProfiles[championKey]
+    this.data = { ...this.data, overlayProfiles }
+    this.save()
+  }
+
+  addHistory(rec: MatchRecord): void {
+    this.data = { ...this.data, history: [rec, ...this.data.history].slice(0, 300) }
+    this.save()
+  }
+
+  clearHistory(): void {
+    this.data = { ...this.data, history: [] }
+    this.save()
+  }
+
   setNote(key: string, text: string): void {
     const notes = { ...this.data.matchupNotes }
     if (text.trim()) notes[key] = text
@@ -79,6 +117,16 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     dataCacheTtlHours: clamp(Number(s.dataCacheTtlHours) || DEFAULT_SETTINGS.dataCacheTtlHours, 1, 24 * 30),
     leagueInstallPath: typeof s.leagueInstallPath === 'string' ? s.leagueInstallPath : DEFAULT_SETTINGS.leagueInstallPath,
     statsTier: STATS_TIERS.some((t) => t.id === s.statsTier) ? s.statsTier : DEFAULT_SETTINGS.statsTier,
+    overlayAutoOpen: ['off', 'compact', 'full'].includes(s.overlayAutoOpen) ? s.overlayAutoOpen : DEFAULT_SETTINGS.overlayAutoOpen,
+    overlayScale: clamp(Number(s.overlayScale) || 1, 0.7, 1.4),
+    overlayOpacity: clamp(Number(s.overlayOpacity) || DEFAULT_SETTINGS.overlayOpacity, 0.3, 1),
+    overlayGhost: Boolean(s.overlayGhost),
+    overlayDeadMode: ['always', 'hideWhenDead', 'onlyWhenDead'].includes(s.overlayDeadMode) ? s.overlayDeadMode : 'always',
+    overlayPhaseLayout: s.overlayPhaseLayout !== false,
+    overlayItemAlerts: Boolean(s.overlayItemAlerts),
+    overlayBlocks: normalizeBlocks(s.overlayBlocks),
+    overlayPositions: normalizePositions(s.overlayPositions),
+    csTarget: clamp(Number(s.csTarget) || DEFAULT_SETTINGS.csTarget, 3, 12),
   }
 
   const seen = new Set<string>()
@@ -99,7 +147,35 @@ export function normalize(raw: Partial<StoreData>): StoreData {
   const matchupNotes: Record<string, string> = {}
   for (const [k, v] of Object.entries(raw.matchupNotes ?? {})) if (typeof v === 'string') matchupNotes[k] = v
 
-  return { version: 1, pool, settings, matchupNotes }
+  const favorites: StoreData['favorites'] = {}
+  for (const [k, v] of Object.entries(raw.favorites ?? {})) {
+    if (v && typeof v.label === 'string' && v.build && typeof v.build === 'object') favorites[k] = { label: v.label, build: v.build, savedAt: Number(v.savedAt) || Date.now() }
+  }
+  const overlayProfiles: StoreData['overlayProfiles'] = {}
+  for (const [k, v] of Object.entries(raw.overlayProfiles ?? {})) {
+    if (v && typeof v === 'object') overlayProfiles[k] = { blocks: normalizeBlocks(v.blocks), positions: normalizePositions(v.positions), savedAt: Number(v.savedAt) || Date.now() }
+  }
+  const history = (Array.isArray(raw.history) ? raw.history : [])
+    .filter((h) => h && typeof h.championKey === 'string' && Number(h.at))
+    .slice(0, 300)
+
+  return { version: 1, pool, settings, matchupNotes, favorites, overlayProfiles, history }
+}
+
+function normalizeBlocks(raw: unknown): OverlayBlocks {
+  const out = { ...DEFAULT_OVERLAY_BLOCKS }
+  if (raw && typeof raw === 'object') for (const k of Object.keys(out) as OverlayBlockId[]) if (k in raw) out[k] = Boolean((raw as Record<string, unknown>)[k])
+  return out
+}
+
+function normalizePositions(raw: unknown): Settings['overlayPositions'] {
+  const out: Settings['overlayPositions'] = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const mode of ['full', 'compact'] as const) {
+    const p = (raw as Record<string, { x: unknown; y: unknown }>)[mode]
+    if (p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))) out[mode] = { x: Math.round(Number(p.x)), y: Math.round(Number(p.y)) }
+  }
+  return out
 }
 
 function clamp(n: number, min: number, max: number): number {

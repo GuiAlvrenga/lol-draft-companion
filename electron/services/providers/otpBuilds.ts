@@ -50,6 +50,7 @@ interface RankRow {
   pro_streamer?: string
   games: number
   win_rate: number
+  play_rate?: number
   puu_id: string
 }
 
@@ -80,7 +81,7 @@ export class OtpBuilds {
   ) {}
 
   /** Top players do campeão na rota, já com a build de cada um. */
-  async topPlayers(championKey: string, lane: Lane | null, clientRegion: string | null, limit = 5): Promise<OtpPlayer[]> {
+  async topPlayers(championKey: string, lane: Lane | null, clientRegion: string | null, limit = 10): Promise<OtpPlayer[]> {
     const regions = [...new Set([REGION_FROM_CLIENT[clientRegion?.toUpperCase() ?? ''], ...DEFAULT_REGIONS].filter(Boolean))]
     const laneParam = lane ? DEEPLOL_LANE[lane] : 'All'
     const lists = await Promise.all(regions.map((r) => this.ranking(championKey, laneParam, r)))
@@ -92,6 +93,10 @@ export class OtpBuilds {
     const builds = await Promise.all(picked.map((r) => this.build(r.puu_id, r.platform_id, championKey, laneParam)))
     return picked.map((r, i) => ({
       id: r.puu_id,
+      kind: playerKind(r.play_rate),
+      playRate: typeof r.play_rate === 'number' ? r.play_rate : null,
+      proStreamer: r.pro_streamer && r.pro_streamer !== '-' ? r.pro_streamer : null,
+      vsComp: null,
       name: r.riot_id_name || 'Desconhecido',
       tag: r.riot_id_tag_line || '',
       alias: r.name && r.name !== '-' ? r.name : null,
@@ -148,6 +153,14 @@ export class OtpBuilds {
     this.memory.set(name, p)
     return p
   }
+}
+
+/** Mono: joga quase só esse campeão; Main: é o campeão principal; Especialista: joga bem, mas varia. */
+export function playerKind(playRate: number | undefined): OtpPlayer['kind'] {
+  if (typeof playRate !== 'number') return 'Especialista'
+  if (playRate >= 0.6) return 'Mono'
+  if (playRate >= 0.3) return 'Main'
+  return 'Especialista'
 }
 
 /** O DeepLoL manda win rate como fração (0.54); a interface usa porcentagem. */

@@ -1,10 +1,16 @@
-import type { ChampionSummary, Lane, OverlayState, StaticData } from '../../shared/types'
+import type { ChampionSummary, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
 import type { BuildService } from './buildService'
 import { classifyMatchup } from './draftEngine'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
 import {
   buildThreats,
+  buyAlert,
+  enemyResists,
   estimateGold,
+  laneSide,
+  newEnemyItems,
+  objectives,
+  teamGold,
   findChampion,
   findMe,
   isCompletedItem,
@@ -29,6 +35,10 @@ export class OverlayService {
   private matchupCache = new Map<string, number | null>()
   private inGame = false
   private warned = false
+  private enemyItems = new Map<string, Set<number>>()
+  private alerts: { id: string; text: string; at: number }[] = []
+  /** Último retrato da partida, para registrar no histórico quando ela acabar. */
+  private last: { rec: Omit<MatchRecord, 'at' | 'win'>; result: boolean | null } | null = null
 
   constructor(
     private readonly live: { allGameData(): Promise<LiveGameData | null> },
@@ -40,6 +50,12 @@ export class OverlayService {
     private readonly onState: (s: OverlayState | null) => void,
     private readonly onGame: (inGame: boolean) => void,
     private readonly log: (msg: string) => void = () => {},
+    private readonly opts: {
+      itemAlerts?: () => boolean
+      csTarget?: () => number
+      hasProfile?: (championKey: string) => boolean
+      onMatchEnd?: (rec: MatchRecord) => void
+    } = {},
   ) {}
 
   getState(): OverlayState | null {
@@ -91,6 +107,12 @@ export class OverlayService {
         this.inGame = false
         this.warned = false
         this.log('partida terminou')
+        if (this.last && this.last.rec.durationSec >= 300) {
+          this.opts.onMatchEnd?.({ ...this.last.rec, at: Date.now(), win: this.last.result })
+        }
+        this.last = null
+        this.enemyItems.clear()
+        this.alerts = []
         this.matchupCache.clear()
         this.emit(null)
         this.onGame(false)
@@ -153,17 +175,45 @@ export class OverlayService {
     )
 
     const wr = myChamp && enemyChamp && myLane ? await this.matchupWr(myChamp, enemyChamp.key, myLane) : null
+
+    // Inimigos da partida: a build "Melhor vs comp" passa a considerar a comp real.
+    this.builds.setEnemies?.(players.filter((p) => p.team !== me.team).map((p) => findChampion(p, champs)?.key ?? ''))
+
+    const gameTime = Math.floor(data.gameData?.gameTime ?? 0)
+    const now = Date.now()
+    const fresh = newEnemyItems(this.enemyItems, data, me, champs, sd)
+    if (this.opts.itemAlerts?.()) for (const text of fresh) this.alerts.push({ id: `${now}-${text}`, text, at: now })
+    this.alerts = this.alerts.filter((a) => now - a.at < 10_000).slice(-3)
+
+    const gameEnd = data.events?.Events?.find((e) => e.EventName === 'GameEnd')
+    const result = gameEnd?.Result ? gameEnd.Result === 'Win' : null
+    if (myChamp) {
+      this.last = {
+        rec: {
+          championKey: myChamp.key,
+          lane: myLane,
+          enemyKey: enemyChamp?.key ?? null,
+          kills: me.scores.kills,
+          deaths: me.scores.deaths,
+          assists: me.scores.assists,
+          cs: me.scores.creepScore,
+          durationSec: gameTime,
+          buildLabel: player ? (player.alias ?? player.name) : null,
+        },
+        result,
+      }
+    }
     const noteKey = myChamp && enemyChamp ? `${myChamp.key}:${enemyChamp.key}` : null
 
     const state: OverlayState = {
       inGame: true,
-      gameTime: Math.floor(data.gameData?.gameTime ?? 0),
+      gameTime,
       myChampionKey: myChamp?.key ?? null,
       myLane,
       enemyKey: enemyChamp?.key ?? null,
       verdict: classifyMatchup(wr),
       matchupWr: wr,
-      players: (builds?.players ?? []).map((p) => ({ id: p.id, label: `${p.alias ?? p.name} (${p.region} • ${tierLabel(p.tier)})` })),
+      players: (builds?.players ?? []).map((p) => ({ id: p.id, label: buildLabel(p) })),
       playerIndex: this.builds.getSelected(),
       build,
       owned,
@@ -179,6 +229,15 @@ export class OverlayService {
       note: noteKey ? (this.getNotes()[noteKey] ?? '') : '',
       // Quem decide é a janela (main): completo ou faixa compacta.
       compact: false,
+      isDead: Boolean(me.isDead),
+      lane: { me: laneSide(me, champs, sd), enemy: opponent ? laneSide(opponent, champs, sd) : null },
+      cs: gameTime >= 60 ? { perMin: Math.round((me.scores.creepScore / (gameTime / 60)) * 10) / 10, target: this.opts.csTarget?.() ?? 7 } : null,
+      buyAlert: buyAlert(nextId, currentGold, owned, sd),
+      teamGold: teamGold(data, me, sd),
+      resists: enemyResists(data, me, champs, sd),
+      objectives: objectives(data, me),
+      alerts: this.alerts,
+      profileActive: myChamp ? Boolean(this.opts.hasProfile?.(myChamp.key)) : false,
     }
     this.emit(state)
   }
@@ -193,6 +252,14 @@ export class OverlayService {
     this.matchupCache.set(k, wr)
     return wr
   }
+}
+
+/** Nome curto da build para o seletor do overlay, com o tipo (Mono, Main, Mais popular…). */
+export function buildLabel(p: { kind: string; name: string; alias: string | null; region: string; tier: string }): string {
+  if (p.kind === 'Favorita') return `★ ${p.name}`
+  if (p.kind === 'Mais popular') return `Mais popular (${p.region})`
+  const who = p.alias ?? p.name
+  return `${p.kind === 'Maior WR' ? 'Maior WR: ' : ''}${who} • ${p.kind === 'Maior WR' ? '' : `${p.kind} • `}${p.region} ${tierLabel(p.tier)}`.replace(/\s+/g, ' ').trim()
 }
 
 export function tierLabel(tier: string): string {
@@ -212,5 +279,6 @@ function emptyState(): OverlayState {
     inGame: true, gameTime: 0, myChampionKey: null, myLane: null, enemyKey: null, verdict: 'UNKNOWN', matchupWr: null,
     players: [], playerIndex: 0, build: null, owned: [], currentGold: 0, nextItem: null, level: 1, abilityLevels: {},
     nextSkill: null, powerSpike: null, laneGold: null, threats: [], situational: [], note: '', compact: false,
+    isDead: false, lane: null, cs: null, buyAlert: null, teamGold: null, resists: null, objectives: null, alerts: [], profileActive: false,
   }
 }

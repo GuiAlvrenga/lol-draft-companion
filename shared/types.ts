@@ -71,6 +71,72 @@ export interface Settings {
   leagueInstallPath: string
   /** Faixa de elo das estatísticas agregadas (Lolalytics). */
   statsTier: StatsTier
+  /** Ao começar a partida, o overlay abre sozinho (o Ctrl+X pode não chegar com o jogo em foco). */
+  overlayAutoOpen: 'off' | 'compact' | 'full'
+  /** Tamanho do overlay (0,7 a 1,4). */
+  overlayScale: number
+  /** Opacidade do fundo do overlay (0,3 a 1). */
+  overlayOpacity: number
+  /** Modo fantasma: o overlay inteiro deixa o clique passar (nem os botões pegam). */
+  overlayGhost: boolean
+  /** Comportamento quando você morre. */
+  overlayDeadMode: 'always' | 'hideWhenDead' | 'onlyWhenDead'
+  /** Mostra lane/skills no começo e itens/ameaças depois dos 14 min. */
+  overlayPhaseLayout: boolean
+  /** Avisos curtos quando um inimigo fecha um item. */
+  overlayItemAlerts: boolean
+  /** Blocos visíveis do overlay. */
+  overlayBlocks: OverlayBlocks
+  /** Posição salva de cada modo do overlay (canto superior esquerdo da janela). */
+  overlayPositions: Partial<Record<'full' | 'compact', { x: number; y: number }>>
+  /** Meta de CS por minuto. */
+  csTarget: number
+}
+
+export type OverlayBlockId =
+  | 'build'
+  | 'runes'
+  | 'skills'
+  | 'spike'
+  | 'note'
+  | 'lane'
+  | 'cs'
+  | 'radar'
+  | 'situational'
+  | 'teamGold'
+  | 'resists'
+  | 'objectives'
+
+export type OverlayBlocks = Record<OverlayBlockId, boolean>
+
+export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
+  { id: 'build', label: 'Build core e inicial' },
+  { id: 'runes', label: 'Runas ativas' },
+  { id: 'skills', label: 'Ordem de skills' },
+  { id: 'spike', label: 'Power spike' },
+  { id: 'lane', label: 'Você vs oponente de lane' },
+  { id: 'cs', label: 'Meta de CS' },
+  { id: 'note', label: 'Nota da matchup' },
+  { id: 'radar', label: 'Radar de ameaças' },
+  { id: 'situational', label: 'Situacionais' },
+  { id: 'teamGold', label: 'Ouro em itens por time' },
+  { id: 'resists', label: 'Resistências inimigas' },
+  { id: 'objectives', label: 'Objetivos' },
+]
+
+export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
+  build: true,
+  runes: true,
+  skills: true,
+  spike: true,
+  note: true,
+  lane: true,
+  cs: true,
+  radar: true,
+  situational: true,
+  teamGold: true,
+  resists: true,
+  objectives: true,
 }
 
 export type StatsTier = 'platinum_plus' | 'emerald_plus' | 'diamond_plus' | 'master_plus'
@@ -92,6 +158,16 @@ export const DEFAULT_SETTINGS: Settings = {
   dataCacheTtlHours: 24,
   leagueInstallPath: 'C:\\Riot Games\\League of Legends',
   statsTier: 'emerald_plus',
+  overlayAutoOpen: 'compact',
+  overlayScale: 1,
+  overlayOpacity: 0.9,
+  overlayGhost: false,
+  overlayDeadMode: 'always',
+  overlayPhaseLayout: true,
+  overlayItemAlerts: false,
+  overlayBlocks: DEFAULT_OVERLAY_BLOCKS,
+  overlayPositions: {},
+  csTarget: 7,
 }
 
 export interface StoreData {
@@ -100,6 +176,40 @@ export interface StoreData {
   settings: Settings
   /** Notas de matchup: chave "meuCampeao:inimigo" -> texto. */
   matchupNotes: Record<string, string>
+  /** Build favorita por campeão. */
+  favorites: Record<string, FavoriteBuild>
+  /** Layout do overlay por campeão (blocos e posição). */
+  overlayProfiles: Record<string, OverlayProfile>
+  /** Partidas registradas pelo app (mais recente primeiro). */
+  history: MatchRecord[]
+}
+
+export interface FavoriteBuild {
+  label: string
+  build: OtpBuild
+  savedAt: number
+}
+
+export interface OverlayProfile {
+  blocks: OverlayBlocks
+  positions: Settings['overlayPositions']
+  savedAt: number
+}
+
+export interface MatchRecord {
+  at: number
+  championKey: string
+  lane: Lane | null
+  enemyKey: string | null
+  /** null quando a partida acabou sem o resultado (ex.: o app fechou antes). */
+  win: boolean | null
+  kills: number
+  deaths: number
+  assists: number
+  cs: number
+  durationSec: number
+  /** Nome da build que você estava seguindo. */
+  buildLabel: string | null
 }
 
 export type GameflowPhase =
@@ -279,8 +389,18 @@ export interface OtpBuild {
   skillOrder: string[]
 }
 
+export type BuildKind = 'Favorita' | 'Mais popular' | 'Maior WR' | 'Mono' | 'Main' | 'Especialista'
+
 export interface OtpPlayer {
   id: string
+  /** Tipo da build: agregadas (Mais popular, Maior WR), sua Favorita ou de um player. */
+  kind: BuildKind
+  /** Fração das partidas do player nesse campeão (0-1), quando conhecida. */
+  playRate: number | null
+  /** "Pro" ou "Streamer", quando o DeepLoL marca. */
+  proStreamer: string | null
+  /** Recomendada contra a comp inimiga atual (motivo curto). */
+  vsComp: string | null
   name: string
   tag: string
   /** Nome conhecido (pro/streamer), quando houver. */
@@ -313,7 +433,7 @@ export interface ImportResult {
 /** Dados estáticos do patch que a interface precisa para nomes e ícones. */
 export interface StaticData {
   version: string
-  items: Record<string, { name: string; gold: number; image: string; tags: string[] }>
+  items: Record<string, { name: string; gold: number; image: string; tags: string[]; from?: number[] }>
   spells: Record<string, { name: string; image: string }>
   runes: Record<string, { name: string; icon: string }>
   /** Habilidades por campeão (Q, W, E, R): nome e imagem. */
@@ -372,6 +492,36 @@ export interface OverlayState {
   situational: SituationalPick[]
   note: string
   compact: boolean
+  isDead: boolean
+  lane: { me: LaneSide; enemy: LaneSide | null } | null
+  cs: { perMin: number; target: number } | null
+  /** Dá para comprar o próximo item ou um componente dele. */
+  buyAlert: { itemId: number; full: boolean } | null
+  teamGold: { ally: number; enemy: number; lanes: { lane: Lane; ally: number; enemy: number }[] } | null
+  resists: { armor: { name: string; count: number }[]; mr: { name: string; count: number }[]; tip: string | null } | null
+  objectives: { ally: ObjectiveCount; enemy: ObjectiveCount } | null
+  alerts: { id: string; text: string; at: number }[]
+  /** Blocos e posição deste campeão vêm de um perfil salvo. */
+  profileActive: boolean
+}
+
+export interface LaneSide {
+  championKey: string
+  level: number
+  cs: number
+  kills: number
+  deaths: number
+  assists: number
+  itemGold: number
+}
+
+export interface ObjectiveCount {
+  dragons: string[]
+  barons: number
+  heralds: number
+  grubs: number
+  towers: number
+  inhibs: number
 }
 
 export interface GameStatus {
@@ -392,6 +542,8 @@ export interface CompanionApi {
     setPool(pool: PoolEntry[]): Promise<void>
     setSettings(patch: Partial<Settings>): Promise<Settings>
     setNote(key: string, text: string): Promise<void>
+    clearHistory(): Promise<void>
+    onChange(cb: (data: StoreData) => void): () => void
   }
   lcu: {
     getStatus(): Promise<LcuStatus>
@@ -410,6 +562,8 @@ export interface CompanionApi {
     selectPlayer(index: number): Promise<void>
     getSelectedPlayer(): Promise<number>
     importBuild(): Promise<ImportResult>
+    /** Marca/desmarca a build selecionada como favorita do campeão. */
+    toggleFavorite(index: number): Promise<void>
   }
   overlay: {
     getState(): Promise<OverlayState | null>
@@ -424,8 +578,15 @@ export interface CompanionApi {
     saveNote(text: string): Promise<void>
     /** Mostra/oculta o painel (mesmo efeito do atalho), a partir da janela principal. */
     toggle(): Promise<void>
+    /** Muda o tamanho do overlay (+0,1 ou -0,1). */
+    zoom(delta: number): Promise<void>
+    /** Salva/remove o layout atual como perfil do seu campeão. */
+    saveProfile(): Promise<void>
+    removeProfile(championKey: string): Promise<void>
     getGameStatus(): Promise<GameStatus>
     onGameStatus(cb: (s: GameStatus) => void): () => void
+    /** A partida acabou e foi registrada no histórico. */
+    onMatchEnded(cb: (rec: MatchRecord) => void): () => void
   }
   stats: {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */

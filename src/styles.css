@@ -62,6 +62,27 @@ html.overlay body {
   overflow: hidden;
 }
 .glass {
-  background: rgba(18, 20, 23, 0.9);
+  background: rgba(18, 20, 23, var(--overlay-alpha, 0.9));
   backdrop-filter: blur(12px);
+}
+/* Alça para arrastar o overlay (janela sem moldura). */
+.drag-handle {
+  -webkit-app-region: drag;
+}
+/* Modo fantasma: nada pega o clique, então os botões ficam discretos. */
+html.ghost [data-interactive] {
+  opacity: 0.35;
+}
+/* Aviso de compra: borda dourada pulsando. */
+.buy-glow {
+  animation: buy-glow 1.4s ease-in-out infinite;
+}
+@keyframes buy-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.45);
+  }
 }

@@ -1,4 +1,4 @@
-import type { ChampionSummary, Lane, SituationalPick, StaticData, ThreatInfo, ThreatProfile } from '../../shared/types'
+import type { ChampionSummary, Lane, LaneSide, ObjectiveCount, OverlayState, SituationalPick, StaticData, ThreatInfo, ThreatProfile } from '../../shared/types'
 import { traitsFor } from './championTraits'
 
 /**
@@ -10,6 +10,8 @@ import { traitsFor } from './championTraits'
  */
 
 export interface LivePlayer {
+  isDead?: boolean
+  respawnTimer?: number
   championName: string
   rawChampionName: string
   riotId?: string
@@ -32,7 +34,19 @@ export interface LiveGameData {
     abilities?: Record<string, { abilityLevel?: number }>
   }
   allPlayers?: LivePlayer[]
+  events?: { Events?: LiveEvent[] }
   gameData?: { gameTime?: number; gameMode?: string; mapNumber?: number }
+}
+
+export interface LiveEvent {
+  EventID: number
+  EventName: string
+  EventTime: number
+  KillerName?: string
+  DragonType?: string
+  TurretKilled?: string
+  InhibKilled?: string
+  Result?: string
 }
 
 const POSITION: Record<string, Lane> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MIDDLE', BOTTOM: 'BOTTOM', UTILITY: 'UTILITY' }
@@ -245,4 +259,143 @@ export function powerSpikeLine(
   const mine = myLevel < 6 ? 'Nvl 6' : `${myCompleted + 1} ${myCompleted + 1 === 1 ? 'item' : 'itens'}`
   const opp = enemy ? ` • ${enemy.name}: Nvl ${enemy.level} / ${enemy.completed ? `${enemy.completed}º item` : 'sem item'}` : ''
   return `Seu spike: ${mine}${opp}`
+}
+
+// ---------------------------------------------------------------------------
+// Extras do overlay
+
+export function laneSide(p: LivePlayer, champs: ChampionSummary[], sd: StaticData): LaneSide {
+  return {
+    championKey: findChampion(p, champs)?.key ?? '',
+    level: p.level,
+    cs: p.scores.creepScore,
+    kills: p.scores.kills,
+    deaths: p.scores.deaths,
+    assists: p.scores.assists,
+    itemGold: itemGold(p, sd),
+  }
+}
+
+export function itemGold(p: LivePlayer, sd: StaticData): number {
+  return p.items.reduce((sum, i) => sum + (sd.items[String(i.itemID)]?.gold ?? 0) * (i.count ?? 1), 0)
+}
+
+/** Ouro em itens por time e por rota. */
+export function teamGold(data: LiveGameData, me: LivePlayer, sd: StaticData): NonNullable<OverlayState['teamGold']> {
+  const players = data.allPlayers ?? []
+  const sum = (team: boolean) => players.filter((p) => (p.team === me.team) === team).reduce((a, p) => a + itemGold(p, sd), 0)
+  const lanes = (['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'] as Lane[]).map((lane) => {
+    const a = players.find((p) => p.team === me.team && laneOf(p) === lane)
+    const e = players.find((p) => p.team !== me.team && laneOf(p) === lane)
+    return { lane, ally: a ? itemGold(a, sd) : 0, enemy: e ? itemGold(e, sd) : 0 }
+  })
+  return { ally: sum(true), enemy: sum(false), lanes: lanes.filter((l) => l.ally || l.enemy) }
+}
+
+/** Quem do time inimigo já tem itens de armadura/RM fechados. */
+export function enemyResists(data: LiveGameData, me: LivePlayer, champs: ChampionSummary[], sd: StaticData): NonNullable<OverlayState['resists']> {
+  const armor: { name: string; count: number }[] = []
+  const mr: { name: string; count: number }[] = []
+  for (const p of (data.allPlayers ?? []).filter((x) => x.team !== me.team)) {
+    const done = p.items.map((i) => i.itemID).filter((id) => isCompletedItem(id, sd))
+    const name = findChampion(p, champs)?.name ?? p.championName
+    const a = done.filter((id) => sd.items[String(id)]?.tags.includes('Armor')).length
+    const m = done.filter((id) => sd.items[String(id)]?.tags.includes('SpellBlock')).length
+    if (a) armor.push({ name, count: a })
+    if (m) mr.push({ name, count: m })
+  }
+  armor.sort((x, y) => y.count - x.count)
+  mr.sort((x, y) => y.count - x.count)
+  const heavy = (l: { count: number }[]) => l.filter((x) => x.count >= 2).length
+  const tip = heavy(armor) >= 2 ? 'Hora de penetração de armadura' : heavy(mr) >= 2 ? 'Hora de penetração mágica' : null
+  return { armor, mr, tip }
+}
+
+/** Objetivos por time, a partir dos eventos da partida. */
+export function objectives(data: LiveGameData, me: LivePlayer): NonNullable<OverlayState['objectives']> {
+  const empty = (): ObjectiveCount => ({ dragons: [], barons: 0, heralds: 0, grubs: 0, towers: 0, inhibs: 0 })
+  const ally = empty()
+  const enemy = empty()
+  const players = data.allPlayers ?? []
+  const teamOfName = (name?: string): string | null => {
+    if (!name) return null
+    const n = norm(name)
+    const p = players.find((x) => [x.riotIdGameName, x.summonerName, x.riotId, x.riotId?.split('#')[0]].some((v) => norm(v) === n))
+    return p?.team ?? null
+  }
+  // Torre "Turret_T1_..." é do time azul (ORDER); quem derrubou é o outro time.
+  const ownerTeam = (id?: string) => (id?.includes('_T1_') ? 'ORDER' : id?.includes('_T2_') ? 'CHAOS' : null)
+  for (const ev of data.events?.Events ?? []) {
+    let team: string | null = null
+    if (ev.EventName === 'TurretKilled' || ev.EventName === 'InhibKilled') {
+      const owner = ownerTeam(ev.TurretKilled ?? ev.InhibKilled)
+      team = owner ? (owner === 'ORDER' ? 'CHAOS' : 'ORDER') : null
+    } else team = teamOfName(ev.KillerName)
+    if (!team) continue
+    const side = team === me.team ? ally : enemy
+    switch (ev.EventName) {
+      case 'DragonKill':
+        side.dragons.push(ev.DragonType ?? '?')
+        break
+      case 'BaronKill':
+        side.barons++
+        break
+      case 'HeraldKill':
+        side.heralds++
+        break
+      case 'HordeKill':
+        side.grubs++
+        break
+      case 'TurretKilled':
+        side.towers++
+        break
+      case 'InhibKilled':
+        side.inhibs++
+        break
+    }
+  }
+  return { ally, enemy }
+}
+
+/** Próxima compra possível: o item inteiro ou o componente mais caro que cabe no ouro. */
+export function buyAlert(nextId: number | null, gold: number, owned: number[], sd: StaticData): OverlayState['buyAlert'] {
+  if (!nextId) return null
+  const it = sd.items[String(nextId)]
+  if (!it) return null
+  // Componentes que você já tem abatem o preço (aproximação).
+  const ownedSet = [...owned]
+  let discount = 0
+  for (const c of it.from ?? []) {
+    const i = ownedSet.indexOf(c)
+    if (i >= 0) {
+      discount += sd.items[String(c)]?.gold ?? 0
+      ownedSet.splice(i, 1)
+    }
+  }
+  if (gold >= it.gold - discount) return { itemId: nextId, full: true }
+  const affordable = (it.from ?? [])
+    .filter((c) => !owned.includes(c))
+    .map((c) => ({ id: c, gold: sd.items[String(c)]?.gold ?? Infinity }))
+    .filter((c) => c.gold <= gold)
+    .sort((a, b) => b.gold - a.gold)[0]
+  return affordable ? { itemId: affordable.id, full: false } : null
+}
+
+/** Novos itens fechados pelos inimigos desde a leitura anterior. */
+export function newEnemyItems(
+  prev: Map<string, Set<number>>,
+  data: LiveGameData,
+  me: LivePlayer,
+  champs: ChampionSummary[],
+  sd: StaticData,
+): string[] {
+  const out: string[] = []
+  for (const p of (data.allPlayers ?? []).filter((x) => x.team !== me.team)) {
+    const key = p.riotId ?? p.summonerName ?? p.championName
+    const now = new Set(p.items.map((i) => i.itemID).filter((id) => isCompletedItem(id, sd) && !sd.items[String(id)]?.tags.includes('Boots')))
+    const before = prev.get(key)
+    if (before) for (const id of now) if (!before.has(id)) out.push(`${findChampion(p, champs)?.name ?? p.championName} fechou ${sd.items[String(id)]?.name ?? id}`)
+    prev.set(key, now)
+  }
+  return out
 }

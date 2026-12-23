@@ -7,6 +7,7 @@ import type {
   Lane,
   LcuStatus,
   PersonalStats,
+  MatchRecord,
   PoolEntry,
   Settings,
   StaticData,
@@ -14,7 +15,7 @@ import type {
   Tier,
 } from '../../shared/types'
 
-export type Screen = 'hub' | 'draft' | 'notes'
+export type Screen = 'hub' | 'draft' | 'history' | 'notes'
 
 interface AppState {
   ready: boolean
@@ -31,6 +32,8 @@ interface AppState {
   selectedPlayer: number
   staticData: StaticData | null
   inGame: boolean
+  /** Última partida registrada agora há pouco (para o resumo pós-jogo). */
+  lastMatch: MatchRecord | null
 
   init(): Promise<void>
   setScreen(s: Screen): void
@@ -67,6 +70,7 @@ export const useApp = create<AppState>((set, get) => ({
   selectedPlayer: 0,
   staticData: null,
   inGame: false,
+  lastMatch: null,
 
   async init() {
     const [data, lcu, dataStatus, champions, draft] = await Promise.all([
@@ -97,6 +101,10 @@ export const useApp = create<AppState>((set, get) => ({
     void api().draft.getBuilds().then(syncBuilds)
     api().draft.onBuilds((b) => void syncBuilds(b))
     void get().loadStatic()
+
+    // Favoritas, histórico, perfis e configurações mudam também pelo overlay.
+    api().store.onChange((d) => set({ data: d }))
+    api().overlay.onMatchEnded((rec) => set({ lastMatch: rec, screen: 'history' }))
 
     api().lcu.onStatus((s) => {
       const wasConnected = get().lcu?.connected
