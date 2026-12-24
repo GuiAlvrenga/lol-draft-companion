@@ -48,6 +48,7 @@ export interface LiveEvent {
   DragonType?: string
   TurretKilled?: string
   InhibKilled?: string
+  InhibRespawned?: string
   Result?: string
 }
 
@@ -375,7 +376,6 @@ export function objectives(data: LiveGameData, me: LivePlayer): NonNullable<Over
     return p?.team ?? null
   }
   // Torre "Turret_T1_..." é do time azul (ORDER); quem derrubou é o outro time.
-  const ownerTeam = (id?: string) => (id?.includes('_T1_') ? 'ORDER' : id?.includes('_T2_') ? 'CHAOS' : null)
   for (const ev of data.events?.Events ?? []) {
     let team: string | null = null
     if (ev.EventName === 'TurretKilled' || ev.EventName === 'InhibKilled') {
@@ -424,6 +424,30 @@ export const OBJECTIVE_RULES = {
   heraldDespawn: 1185,
   baronSpawn: 1200,
   baronRespawn: 360,
+  inhibRespawn: 300,
+}
+
+/** Dono de uma torre ou inibidor ("Barracks_T1_R1" ou, em patches novos, "..._TOrder_..."). */
+function ownerTeam(id?: string): 'ORDER' | 'CHAOS' | null {
+  return /_T(1|Order)_/i.test(id ?? '') ? 'ORDER' : /_T(2|Chaos)_/i.test(id ?? '') ? 'CHAOS' : null
+}
+
+/** Inibidores no chão: quando cada um volta. O placar do próprio jogo mostra o mesmo tempo. */
+export function inhibitorTimers(data: LiveGameData, me: LivePlayer): NonNullable<OverlayState['upcoming']> {
+  const t = data.gameData?.gameTime ?? 0
+  const down = new Map<string, number>()
+  for (const e of data.events?.Events ?? []) {
+    if (e.EventName === 'InhibKilled' && e.InhibKilled) down.set(e.InhibKilled, e.EventTime)
+    else if (e.EventName === 'InhibRespawned' && e.InhibRespawned) down.delete(e.InhibRespawned)
+  }
+  return [...down]
+    .map(([id, at]) => {
+      const owner = ownerTeam(id)
+      const lane = { L: 'top', C: 'mid', R: 'bot' }[/_([LCR])\d/.exec(id)?.[1] ?? '']
+      const whose = owner ? (owner === me.team ? 'Seu inibidor' : 'Inibidor inimigo') : 'Inibidor'
+      return { id: `inhib-${id}` as const, label: lane ? `${whose} (${lane})` : whose, spawnAt: Math.round(at + OBJECTIVE_RULES.inhibRespawn) }
+    })
+    .filter((x) => x.spawnAt > t)
 }
 
 export function upcomingObjectives(data: LiveGameData, me: LivePlayer): NonNullable<OverlayState['upcoming']> {
@@ -452,6 +476,8 @@ export function upcomingObjectives(data: LiveGameData, me: LivePlayer): NonNulla
 
   const lastBaron = events.filter((e) => e.EventName === 'BaronKill').at(-1)?.EventTime
   out.push({ id: 'baron', label: 'Barão', spawnAt: Math.round(lastBaron !== undefined ? lastBaron + R.baronRespawn : R.baronSpawn) })
+
+  out.push(...inhibitorTimers(data, me))
 
   return out.sort((a, b) => a.spawnAt - b.spawnAt)
 }

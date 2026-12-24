@@ -2,8 +2,16 @@ import type { MatchRecord, PersonalVs } from './types'
 
 /** Junta as partidas registradas pelo app com as importadas do cliente, sem repetir (a do app tem mais dados). */
 export function mergeMatches(history: MatchRecord[], imported: MatchRecord[]): MatchRecord[] {
-  const extra = imported.filter((i) => !history.some((h) => h.championKey === i.championKey && Math.abs(h.at - i.at) < 10 * 60_000))
-  return [...history, ...extra].sort((a, b) => b.at - a.at)
+  const same = (h: MatchRecord, i: MatchRecord) => h.championKey === i.championKey && Math.abs(h.at - i.at) < 10 * 60_000
+  const extra = imported.filter((i) => !history.some((h) => same(h, i)))
+  // A do app não sabe o número da partida nem dano, visão e participação: vêm da importada.
+  const own = history.map((h) => {
+    const i = imported.find((x) => same(h, x))
+    return i
+      ? { ...h, gameId: h.gameId ?? i.gameId, win: h.win ?? i.win, gold: h.gold ?? i.gold, damage: i.damage, damageShare: i.damageShare, killShare: i.killShare, vision: i.vision }
+      : h
+  })
+  return [...own, ...extra].sort((a, b) => b.at - a.at)
 }
 
 /** Com quantos jogos o seu histórico começa a pesar. */

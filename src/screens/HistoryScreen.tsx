@@ -7,6 +7,8 @@ import { rankLabel } from '../../shared/rank'
 import { LpChart } from '../components/LpChart'
 import { MatchAnalysisCard } from '../components/MatchAnalysisCard'
 import { MatchCalendar } from '../components/MatchCalendar'
+import { MatchXray } from '../components/MatchXray'
+import { WeeklyGoalCard } from '../components/WeeklyGoalCard'
 import { ChampionIcon } from '../components/ui'
 import { laneLabel } from '../lib/format'
 import { useApp } from '../store/appStore'
@@ -22,7 +24,7 @@ export function HistoryScreen() {
   const [opened, setOpened] = useState<number | null>(null)
   const top = useRef<HTMLDivElement>(null)
   const all = useMemo(() => mergeMatches(history, data?.imported ?? []), [history, data?.imported])
-  const shown = (opened !== null ? all.find((h) => h.at === opened) : undefined) ?? (lastMatch ? (history.find((h) => h.at === lastMatch.at) ?? lastMatch) : null)
+  const shown = (opened !== null ? all.find((h) => h.at === opened) : undefined) ?? (lastMatch ? (all.find((h) => h.at === lastMatch.at) ?? lastMatch) : null)
   const isLast = shown !== null && shown.at === lastMatch?.at
   const open = (m: MatchRecord) => {
     setOpened(m.at)
@@ -50,6 +52,8 @@ export function HistoryScreen() {
           </button>
         )}
       </div>
+
+      <WeeklyGoalCard matches={all} />
 
       {shown && <PostGame key={shown.at} rec={shown} last={isLast} history={all} csTarget={csTarget} onNote={() => setScreen('notes')} />}
 
@@ -142,6 +146,8 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
   const sr = (rec.mode ?? 'SR') === 'SR'
   const analysis = useMemo(() => analyzeMatch(rec, history, { enemyName, csTarget }), [rec, history, enemyName, csTarget])
   const gold = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('pt-BR')}`
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  const visionPerMin = (h: MatchRecord) => (typeof h.vision === 'number' && h.durationSec ? h.vision / (h.durationSec / 60) : null)
   const metrics: Metric[] = [
     { label: 'CS/min', value: cpm, avg: avgOf(base.list, csPerMin), better: 'up', fmt: (v) => v.toFixed(1) },
     { label: 'KDA', value: kda, avg: avgOf(base.list, kdaOf), better: 'up', fmt: (v) => v.toFixed(1) },
@@ -151,6 +157,9 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
           { label: 'Mortes até 10 min', value: rec.deaths10 ?? null, avg: avgOf(base.list, (h) => h.deaths10), better: 'down', fmt: (v: number) => v.toFixed(v % 1 ? 1 : 0) },
           { label: 'Ouro vs oponente (10 min)', value: rec.goldDiff10 ?? null, avg: avgOf(base.list, (h) => h.goldDiff10), better: 'up', fmt: gold },
           { label: 'Ouro vs oponente (fim)', value: rec.goldDiff ?? null, avg: avgOf(base.list, (h) => h.goldDiff), better: 'up', fmt: gold },
+          { label: 'Participação em abates', value: rec.killShare ?? null, avg: avgOf(base.list, (h) => h.killShare), better: 'up', fmt: pct },
+          { label: 'Parte do dano do time', value: rec.damageShare ?? null, avg: avgOf(base.list, (h) => h.damageShare), better: 'up', fmt: pct },
+          { label: 'Visão por minuto', value: visionPerMin(rec), avg: avgOf(base.list, visionPerMin), better: 'up', fmt: (v: number) => v.toFixed(1) },
         ] as Metric[])
       : []),
   ]
@@ -181,6 +190,7 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
               KDA {rec.kills}/{rec.deaths}/{rec.assists}
             </span>
             <span className="text-muted">{Math.round(rec.durationSec / 60)} min</span>
+            {typeof rec.damage === 'number' && <span className="text-muted">{rec.damage.toLocaleString('pt-BR')} de dano</span>}
             {rec.buildLabel && <span className="text-muted">Build: {rec.buildLabel}</span>}
           </div>
         </div>
@@ -212,8 +222,10 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
         ))}
       </div>
       <p className="mt-1.5 text-[11px] text-muted">
-        Comparado com {base.list.length ? `${base.label} (${base.list.length} ${base.list.length === 1 ? 'partida' : 'partidas'})` : 'nada ainda: é a sua primeira partida registrada'}. O ouro conta o valor dos itens (a API do jogo não mostra o ouro dos outros).
+        Comparado com {base.list.length ? `${base.label} (${base.list.length} ${base.list.length === 1 ? 'partida' : 'partidas'})` : 'nada ainda: é a sua primeira partida registrada'}. Nestes cartões, o ouro conta só o valor dos itens. Dano, participação e visão chegam uns minutos depois da partida.
       </p>
+
+      {sr && <MatchXray rec={rec} />}
 
       {noteKey && (
         <div className="mt-4 rounded-lg border border-border bg-base/40 p-3">
@@ -323,7 +335,7 @@ function MetricBox({ m, csTarget }: { m: Metric; csTarget: number | null }) {
         )}
       </div>
       <div className="text-[11px] tabular-nums text-muted">
-        {m.avg !== null ? `média ${m.fmt(m.avg)}` : m.value === null ? 'partida curta ou sem oponente' : 'sem média ainda'}
+        {m.avg !== null ? `média ${m.fmt(m.avg)}` : m.value === null ? 'sem esse dado' : 'sem média ainda'}
         {csTarget !== null && ` • meta ${csTarget}`}
       </div>
     </div>

@@ -4,6 +4,7 @@ import https from 'node:https'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import type { GameflowPhase, LcuStatus, PersonalStats, RankSnapshot, RunePage } from '../../shared/types'
+import type { LcuTimeline } from './matchDetail'
 import { SR_QUEUES, type LcuGameDetail, type LcuGameSummary } from './matchImport'
 
 /**
@@ -456,6 +457,11 @@ export class LcuClient {
 
   getGameDetail(gameId: number): Promise<LcuGameDetail | null> {
     return this.request<LcuGameDetail>('GET', `/lol-match-history/v1/games/${Number(gameId)}`)
+  }
+
+  /** Minuto a minuto de uma partida (ouro de cada um e abates). */
+  getGameTimeline(gameId: number): Promise<LcuTimeline | null> {
+    return this.request<LcuTimeline>('GET', `/lol-match-history/v1/game-timelines/${Number(gameId)}`)
   }
 
   request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {

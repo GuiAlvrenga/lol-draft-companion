@@ -17,6 +17,7 @@ export interface LcuGameSummary {
 
 export interface LcuGameDetail extends LcuGameSummary {
   participants: {
+    participantId?: number
     championId: number
     teamId: number
     spell1Id?: number
@@ -29,6 +30,8 @@ export interface LcuGameDetail extends LcuGameSummary {
       totalMinionsKilled?: number
       neutralMinionsKilled?: number
       goldEarned?: number
+      totalDamageDealtToChampions?: number
+      visionScore?: number
       item0?: number
       item1?: number
       item2?: number
@@ -63,6 +66,10 @@ export function toMatchRecord(g: LcuGameDetail, mine: { championId: number; team
   const partnerLane: Lane | null = lane === 'BOTTOM' ? 'UTILITY' : lane === 'UTILITY' ? 'BOTTOM' : null
   const ally = partnerLane ? allies.find((x) => x.lane === partnerLane) : undefined
   const st = me.stats
+  const team = g.participants.filter((p) => p.teamId === me.teamId)
+  const total = (f: (s: NonNullable<LcuGameDetail['participants'][number]['stats']>) => number | undefined) => team.reduce((a, p) => a + ((p.stats && f(p.stats)) || 0), 0)
+  const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 1000 : null)
+  const damage = typeof st.totalDamageDealtToChampions === 'number' ? st.totalDamageDealtToChampions : null
   const items = [st.item0, st.item1, st.item2, st.item3, st.item4, st.item5].map((n) => Number(n) || 0).filter((n) => n > 0)
   return {
     at: g.gameCreation + g.gameDuration * 1000,
@@ -82,6 +89,10 @@ export function toMatchRecord(g: LcuGameDetail, mine: { championId: number; team
     items,
     allyKey: ally ? String(ally.p.championId) : null,
     gold: typeof st.goldEarned === 'number' ? st.goldEarned : null,
+    damage,
+    damageShare: damage === null ? null : share(damage, total((s) => s.totalDamageDealtToChampions)),
+    killShare: share((st.kills ?? 0) + (st.assists ?? 0), total((s) => s.kills)),
+    vision: typeof st.visionScore === 'number' ? st.visionScore : null,
   }
 }
 

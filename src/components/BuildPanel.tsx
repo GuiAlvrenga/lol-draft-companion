@@ -158,7 +158,7 @@ function buildSubtitle(player: OtpPlayer, mode: string): string {
   if (player.kind === 'Favorita') return 'sua build salva'
   if (player.kind === 'Vs oponente') return 'a mais jogada nessa matchup, no seu elo'
   if (mode === 'ARAM') return player.kind === 'Maior WR' ? 'a de maior win rate no ARAM' : 'a mais jogada no ARAM'
-  if (mode === 'ARENA') return player.kind === 'Maior WR' ? 'os itens que mais tiram 1º lugar' : 'os itens mais usados na Arena'
+  if (mode === 'ARENA') return 'escolhida por quantas pessoas usam'
   if (player.kind === 'Mais popular') return 'o que os Monos mais usam'
   if (player.kind === 'Estilo') return 'o que os Monos usam nesse estilo'
   return 'build geral dele no campeão'
@@ -234,9 +234,14 @@ function PlayerCard({ player, selected, onClick, onFavorite }: { player: OtpPlay
           {player.playRate !== null && !aggregated && ` • ${Math.round(player.playRate * 100)}% no campeão`}
         </span>
         <span className="shrink-0 pl-2 text-right">
-          {player.region === 'Arena' && <span className="text-muted">1º lugar </span>}
-          <span className={`font-semibold ${player.winRate >= 55 ? 'text-gold' : 'text-text'}`}>{Math.round(player.winRate)}%</span>
-          <span className="text-muted"> • {player.games.toLocaleString('pt-BR')}j</span>
+          {/* A Riot proíbe mostrar taxa de vitória de itens da Arena. */}
+          {player.region !== 'Arena' && (
+            <>
+              <span className={`font-semibold ${player.winRate >= 55 ? 'text-gold' : 'text-text'}`}>{Math.round(player.winRate)}%</span>
+              <span className="text-muted"> • </span>
+            </>
+          )}
+          <span className="text-muted">{player.games.toLocaleString('pt-BR')}j</span>
         </span>
       </div>
     </div>

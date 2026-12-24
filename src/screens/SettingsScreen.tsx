@@ -1,3 +1,4 @@
+import { patchLabel } from '../../shared/patch'
 import { BarChart3, CloudDownload, Database, FolderOpen, Monitor, MonitorCog, Keyboard, LayoutGrid, RefreshCw, SlidersHorizontal, Target, Trash2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatBytes, timeAgo } from '../lib/dd'
@@ -273,7 +274,7 @@ export function SettingsScreen() {
         <section>
           <SectionTitle icon={<Database size={13} />}>Dados & Patch</SectionTitle>
           <div className="mb-3 flex items-center gap-2 text-[13px]">
-            Patch Atual: <span className="font-semibold text-gold">{dataStatus?.version?.split('.').slice(0, 2).join('.') ?? '—'}</span>
+            Patch Atual: <span className="font-semibold text-gold">{dataStatus?.version ? patchLabel(dataStatus.version) : '—'}</span>
             <span className="text-muted">•</span>
             {dataStatus?.syncing ? 'Sincronizando…' : dataStatus?.error ? 'Cache com aviso' : dataStatus?.version ? 'Cache OK' : 'Sem cache'}
             <span className={`h-2 w-2 rounded-full ${dataStatus?.error ? 'bg-negative' : dataStatus?.version ? 'bg-positive' : 'bg-muted/50'}`} />
