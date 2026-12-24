@@ -1,4 +1,4 @@
-import type { ChampionSummary, DraftSlot, DraftState, Lane, PoolEntry } from '../../shared/types'
+import type { ChampionSummary, DraftSlot, DraftState, GameMode, Lane, PoolEntry } from '../../shared/types'
 import { LANES } from '../../shared/types'
 import {
   assignLanes,
@@ -36,6 +36,7 @@ export class DraftService {
   private generation = 0
   private timer: NodeJS.Timeout | null = null
   private dist: LaneDistribution = {}
+  private mode: GameMode = 'SR'
 
   constructor(
     private readonly stats: MatchupStats,
@@ -68,6 +69,13 @@ export class DraftService {
     }
     this.session = s
     this.schedule()
+  }
+
+  /** Modo da Seleção (pelo mapa da fila). ARAM e Arena não têm rotas nem matchups. */
+  setMode(mode: GameMode): void {
+    if (mode === this.mode) return
+    this.mode = mode
+    if (this.session) this.schedule(0)
   }
 
   setEnemyLane(cellId: number, lane: Lane | null): void {
@@ -107,6 +115,11 @@ export class DraftService {
     const gen = ++this.generation
     const champs = byKey(this.getChampions())
     const pool = this.getPool()
+
+    if (this.mode !== 'SR' && !this.demo) {
+      this.emit(simpleModeState(parseSession(session), this.mode, champs))
+      return
+    }
 
     // Rotas precisam da distribuição (5 listas, em cache depois da primeira vez).
     if (Object.keys(this.dist).length === 0) this.dist = await this.stats.laneDistribution()
@@ -161,6 +174,7 @@ export class DraftService {
     const base: DraftState = {
       active: true,
       demo: this.demo,
+      mode: 'SR',
       phaseLabel: parsed.phaseLabel,
       timerEndsAt: parsed.timerEndsAt,
       myLane,
@@ -361,5 +375,47 @@ class StatsCache {
       counters: (key, lane, vs) => this.counters.get(`${key}|${lane}|${vs}`) ?? null,
       team: (key, lane) => this.teams.get(`${key}|${lane}`) ?? null,
     }
+  }
+}
+
+/** ARAM/Arena: só os times e o seu campeão (sem rotas, matchups nem recomendações). */
+export function simpleModeState(parsed: ReturnType<typeof parseSession>, mode: GameMode, champs: ReturnType<typeof byKey>): DraftState {
+  const slot = (a: (typeof parsed.allies)[number], isMe: boolean): DraftSlot => ({
+    cellId: a.cellId,
+    championKey: a.championKey,
+    hover: a.hover,
+    lane: null,
+    laneFromOverride: false,
+    laneFromClient: false,
+    isMe,
+    isLaneOpponent: false,
+    name: a.name,
+  })
+  const allies = parsed.allies.map((a) => slot(a, a.cellId === parsed.myCellId))
+  const enemies = parsed.enemies.map((e) => slot(e, false))
+  const me = allies.find((a) => a.isMe)
+  const lockedAllyKeys = allies.filter((a) => a.championKey && (!a.hover || a.isMe)).map((a) => a.championKey!)
+  const enemyKeys = enemies.filter((e) => e.championKey).map((e) => e.championKey!)
+  return {
+    active: true,
+    demo: false,
+    mode,
+    phaseLabel: parsed.phaseLabel,
+    timerEndsAt: parsed.timerEndsAt,
+    myLane: null,
+    myChampionKey: me?.championKey ?? null,
+    allies,
+    enemies,
+    allyBans: parsed.allyBans,
+    enemyBans: parsed.enemyBans,
+    matchups: [],
+    focus: null,
+    pool: [],
+    meta: [],
+    bans: [],
+    xray: { ally: compXray(lockedAllyKeys, champs), enemy: compXray(enemyKeys, champs) },
+    loadingStats: false,
+    statsError: null,
+    updatedAt: Date.now(),
   }
 }

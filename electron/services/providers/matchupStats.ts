@@ -17,6 +17,8 @@ import type { Lane, StatsTier } from '../../../shared/types'
 type Fetcher = (url: string) => Promise<Response>
 
 const BASE = 'https://a1.lolalytics.com/mega/'
+/** Servidor do Lolalytics que responde as páginas de matchup ("vs"). */
+const BASE_VS = 'https://a3.lolalytics.com/mega/'
 const MAX_CONCURRENT = 4
 
 export const LOLALYTICS_LANE: Record<Lane, string> = {
@@ -52,6 +54,41 @@ export interface CounterTable {
   vs: Record<string, CounterEntry>
 }
 
+/** Resumo de build do Lolalytics (summary.pick = mais jogada, summary.win = maior WR). */
+export interface LolaSummary {
+  skillpriority?: { id: string; n: number; wr: number }
+  skillorder?: { id: number | string; n: number; wr: number }
+  sums?: { ids: number[]; n: number; wr: number }
+  runes?: { wr: number; n: number; page: { pri: number; sec: number }; set: { pri: number[]; sec: number[]; mod: number[] } }
+  items?: {
+    start?: { n: number; wr: number; set: number[] }
+    item1?: { id: number; n: number; wr: number }
+    item2?: { id: number; n: number; wr: number }
+    item3?: { id: number; n: number; wr: number }
+    item4?: { id: number; n: number; wr: number }[]
+    item5?: { id: number; n: number; wr: number }[]
+    item6?: { id: number; n: number; wr: number }[]
+  }
+}
+
+export interface LolaBuildPage {
+  wr: number
+  n: number
+  pick: LolaSummary | null
+  win: LolaSummary | null
+}
+
+/** Página de matchup: build contra um campeão e win rate por duração da partida. */
+export interface LolaMatchup extends LolaBuildPage {
+  /** Jogos e vitórias por faixa de duração (1 = até 15 min … 7 = 40+ min). */
+  time: Record<string, { games: number; wins: number }>
+}
+
+/** Arena: conjuntos de 4 itens mais usados (jogos e 1º lugares). */
+export interface ArenaSets {
+  sets: { items: number[]; games: number; wins: number }[]
+}
+
 export interface TeamTable {
   /** Por rota aliada: win rate do campeão consultado jogando com cada aliado. */
   byLane: Partial<Record<Lane, Record<string, CounterEntry>>>
@@ -69,6 +106,17 @@ export function normalizeWr(wr: number, avgWr: number): number {
 }
 
 class NoDataError extends Error {}
+
+interface BuildFullRaw {
+  header?: { wr?: number; n?: number }
+  summary?: { pick?: LolaSummary; win?: LolaSummary }
+  sidebar?: { time?: { time?: Record<string, number>; timeWin?: Record<string, number> } }
+}
+
+function parseBuildPage(r: BuildFullRaw): LolaBuildPage {
+  if (!r?.header || !r.summary) throw new Error('resposta sem "summary"')
+  return { wr: Number(r.header.wr) || 0, n: Number(r.header.n) || 0, pick: r.summary.pick ?? null, win: r.summary.win ?? null }
+}
 
 export class MatchupStats {
   private readonly memory = new Map<string, Promise<unknown>>()
@@ -131,6 +179,38 @@ export class MatchupStats {
     })
   }
 
+  /** Build e duração de `slug` (na `lane`) contra `vsSlug` na mesma rota (servidor de matchups). */
+  matchup(slug: string, lane: Lane, vsSlug: string): Promise<LolaMatchup | null> {
+    const l = LOLALYTICS_LANE[lane]
+    return this.cached(`vs_${slug}_${l}_${vsSlug}`, { __host: BASE_VS, ep: 'build-full', c: slug, lane: l, vs: vsSlug, vslane: l }, (raw) => {
+      const r = raw as BuildFullRaw
+      const page = parseBuildPage(r)
+      const t = r.sidebar?.time
+      const time: LolaMatchup['time'] = {}
+      for (const [k, games] of Object.entries(t?.time ?? {})) time[k] = { games: Number(games) || 0, wins: Number(t?.timeWin?.[k]) || 0 }
+      return { ...page, time }
+    })
+  }
+
+  /** Build de ARAM (sem rota; todos os elos). */
+  aram(slug: string): Promise<LolaBuildPage | null> {
+    return this.cached(`aram_${slug}`, { ep: 'build-full', c: slug, queue: 'aram', tier: 'all' }, (raw) => parseBuildPage(raw as BuildFullRaw))
+  }
+
+  /** Conjuntos de itens da Arena (todos os elos). */
+  arena(slug: string): Promise<ArenaSets | null> {
+    return this.cached(`arena_${slug}`, { ep: 'arena-itemset', c: slug, queue: 'arena', tier: 'all' }, (raw) => {
+      const r = raw as { itemSets?: Record<string, [string, number, number][]> }
+      if (!r?.itemSets) throw new Error('resposta sem "itemSets"')
+      const rows = r.itemSets.itemSet4 ?? Object.values(r.itemSets).flat()
+      const sets = rows
+        .filter((row) => Array.isArray(row) && typeof row[0] === 'string')
+        .map(([ids, games, wins]) => ({ items: ids.split('_').map(Number).filter((n) => n > 0), games: Number(games) || 0, wins: Number(wins) || 0 }))
+        .sort((a, b) => b.games - a.games)
+      return { sets }
+    })
+  }
+
   /** Distribuição de rotas de todos os campeões (0-1), a partir das 5 listas. */
   async laneDistribution(): Promise<Record<string, Partial<Record<Lane, number>>>> {
     const lanes = Object.keys(LOLALYTICS_LANE) as Lane[]
@@ -144,7 +224,8 @@ export class MatchupStats {
   }
 
   private cached<T>(name: string, params: Record<string, string>, parse: (raw: unknown) => T): Promise<T | null> {
-    const tier = this.getTier()
+    // ARAM/Arena não dependem do elo escolhido: ficam numa pasta própria.
+    const tier = params.tier ?? this.getTier()
     const key = `${tier}/${name}`
     const hit = this.memory.get(key) as Promise<T | null> | undefined
     if (hit) return hit
@@ -162,7 +243,7 @@ export class MatchupStats {
       }
 
       try {
-        const raw = await this.limit(() => this.fetchJson({ ...params, tier }))
+        const raw = await this.limit(() => this.fetchJson({ tier, ...params }))
         const parsed = parse(raw)
         await this.writeCache(file, raw)
         this.lastError = null
@@ -192,8 +273,9 @@ export class MatchupStats {
   }
 
   private async fetchJson(params: Record<string, string>): Promise<unknown> {
-    const q = new URLSearchParams({ v: '1', queue: 'ranked', region: 'all', ...params })
-    const res = await this.fetcher(`${BASE}?${q.toString()}`)
+    const { __host, ...rest } = params
+    const q = new URLSearchParams({ v: '1', queue: 'ranked', region: 'all', ...rest })
+    const res = await this.fetcher(`${__host ?? BASE}?${q.toString()}`)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const json = (await res.json()) as { status?: number }
     if (json && typeof json === 'object' && 'status' in json && json.status === 404) throw new NoDataError()

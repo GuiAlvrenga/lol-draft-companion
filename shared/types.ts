@@ -59,6 +59,10 @@ export interface PoolEntry {
 
 export interface Settings {
   overlayShortcut: string
+  /** Atalho para trocar a build do overlay (vazio = desligado). */
+  overlayCycleShortcut: string
+  /** Atalho para alternar entre a faixa fina e o painel completo (vazio = desligado). */
+  overlayModeShortcut: string
   overlayCompactFixed: boolean
   autoAccept: boolean
   /** Atraso antes de aceitar a fila, em ms (0 = imediato). */
@@ -116,6 +120,8 @@ export type OverlayBlockId =
   | 'teamGold'
   | 'resists'
   | 'objectives'
+  | 'lanePlan'
+  | 'timers'
 
 export type OverlayBlocks = Record<OverlayBlockId, boolean>
 
@@ -132,6 +138,8 @@ export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
   { id: 'teamGold', label: 'Ouro em itens por time' },
   { id: 'resists', label: 'Resistências inimigas' },
   { id: 'objectives', label: 'Objetivos' },
+  { id: 'lanePlan', label: 'Plano da lane' },
+  { id: 'timers', label: 'Próximo objetivo (dragão, barão…)' },
 ]
 
 export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
@@ -147,6 +155,8 @@ export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
   teamGold: true,
   resists: true,
   objectives: true,
+  lanePlan: true,
+  timers: true,
 }
 
 export type StatsTier = 'platinum_plus' | 'emerald_plus' | 'diamond_plus' | 'master_plus'
@@ -160,6 +170,8 @@ export const STATS_TIERS: { id: StatsTier; label: string }[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   overlayShortcut: 'Ctrl+X',
+  overlayCycleShortcut: 'Ctrl+Z',
+  overlayModeShortcut: 'Ctrl+B',
   overlayCompactFixed: false,
   autoAccept: true,
   autoAcceptDelayMs: 0,
@@ -223,8 +235,32 @@ export interface MatchRecord {
   assists: number
   cs: number
   durationSec: number
+  /** Modo da partida (padrão: Summoner's Rift). */
+  mode?: GameMode
+  /** CS, mortes e ouro em itens contra o oponente de rota aos 10 minutos (null se a partida não chegou lá). */
+  cs10?: number | null
+  deaths10?: number | null
+  goldDiff10?: number | null
+  /** Ouro em itens contra o oponente de rota no fim. */
+  goldDiff?: number | null
+  /** PDL antes e depois (só ranqueadas). */
+  lp?: LpChange | null
   /** Nome da build que você estava seguindo. */
   buildLabel: string | null
+}
+
+export interface RankSnapshot {
+  tier: string
+  division: string
+  lp: number
+}
+
+export interface LpChange {
+  queue: 'SOLO' | 'FLEX'
+  before: RankSnapshot
+  after: RankSnapshot | null
+  /** Diferença em PDL (conta subidas e quedas de divisão). */
+  delta: number | null
 }
 
 export type GameflowPhase =
@@ -358,6 +394,8 @@ export interface BanSuggestion {
 export interface DraftState {
   active: boolean
   demo: boolean
+  /** Modo da Seleção (ARAM e Arena não têm rotas nem matchups). */
+  mode?: GameMode
   phaseLabel: string
   /** Momento (epoch ms) em que acaba o timer atual. */
   timerEndsAt: number | null
@@ -404,7 +442,36 @@ export interface OtpBuild {
   skillOrder: string[]
 }
 
-export type BuildKind = 'Favorita' | 'Mais popular' | 'Maior WR' | 'Mono' | 'Main' | 'Especialista'
+export type BuildKind = 'Favorita' | 'Vs oponente' | 'Mais popular' | 'Maior WR' | 'Mono' | 'Main' | 'Especialista'
+
+/** Modo de jogo: Summoner's Rift (ranqueada/normal), ARAM ou Arena. */
+export type GameMode = 'SR' | 'ARAM' | 'ARENA'
+
+/** Mapa do LoL -> modo do app (11 = Summoner's Rift, 12 = ARAM, 30 = Arena). */
+export function modeFromMap(mapId: number | null | undefined): GameMode | null {
+  if (mapId === 11 || mapId === undefined || mapId === null || mapId === 0) return 'SR'
+  if (mapId === 12) return 'ARAM'
+  if (mapId === 30) return 'ARENA'
+  return null
+}
+
+export interface LanePhase {
+  id: 'early' | 'mid' | 'late'
+  label: string
+  /** WR seu nessa fase da partida contra o oponente (escala do app, 50 = equilibrado). */
+  wr: number | null
+  games: number
+  edge: 'me' | 'enemy' | 'even' | null
+}
+
+/** Plano da lane: quem é mais forte em cada fase e quando cada um fica forte. */
+export interface LanePlan {
+  enemyKey: string
+  games: number
+  phases: LanePhase[]
+  spikes: { me: string[]; enemy: string[] }
+  tip: string
+}
 
 export interface OtpPlayer {
   id: string
@@ -436,6 +503,11 @@ export interface ChampionBuilds {
   players: OtpPlayer[]
   loading: boolean
   error: string | null
+  /** Modo de jogo das builds (ARAM e Arena têm builds próprias). */
+  mode?: GameMode
+  /** Oponente de rota usado na build "Vs oponente" e no plano da lane. */
+  opponentKey?: string | null
+  lanePlan?: LanePlan | null
 }
 
 export interface ImportResult {
@@ -451,6 +523,8 @@ export interface StaticData {
   items: Record<string, { name: string; gold: number; image: string; tags: string[]; from?: number[] }>
   spells: Record<string, { name: string; image: string }>
   runes: Record<string, { name: string; icon: string }>
+  /** Árvore (estilo) de cada runa: id da runa -> id do estilo (8000, 8100…). */
+  runeStyle?: Record<string, number>
   /** Habilidades por campeão (Q, W, E, R): nome e imagem. */
   abilities: Record<string, { key: string; name: string; image: string }[]>
 }
@@ -517,6 +591,12 @@ export interface OverlayState {
   teamGold: { ally: number; enemy: number; lanes: { lane: Lane; ally: number; enemy: number }[] } | null
   resists: { armor: { name: string; count: number }[]; mr: { name: string; count: number }[]; tip: string | null } | null
   objectives: { ally: ObjectiveCount; enemy: ObjectiveCount } | null
+  /** Próximos objetivos (nascimento em segundos de jogo; já nasceu se gameTime >= spawnAt). */
+  upcoming?: { id: 'dragon' | 'elder' | 'grubs' | 'herald' | 'baron'; label: string; spawnAt: number }[] | null
+  /** Modo da partida (ARAM e Arena escondem o que é de rota e de objetivos). */
+  mode?: GameMode
+  /** Plano da lane contra o oponente (Summoner's Rift). */
+  lanePlan?: LanePlan | null
   alerts: { id: string; text: string; at: number }[]
   /** Blocos e posição deste campeão vêm de um perfil salvo. */
   profileActive: boolean

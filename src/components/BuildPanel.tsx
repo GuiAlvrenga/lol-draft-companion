@@ -1,4 +1,4 @@
-import { BarChart3, ChevronDown, ChevronUp, Download, Loader2, Shield, Star, Swords, TrendingUp, Trophy } from 'lucide-react'
+import { BarChart3, ChevronDown, ChevronUp, Crosshair, Download, Loader2, Shield, Star, Swords, TrendingUp, Trophy } from 'lucide-react'
 import { useState } from 'react'
 import type { ImportResult, OtpPlayer } from '../../shared/types'
 import { orderSpells } from '../../shared/types'
@@ -54,7 +54,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
           </div>
         ) : builds.players.length === 0 ? (
           <div className="rounded-xl border border-border bg-surface/60 p-4 text-[12.5px] text-muted">
-            Não achei Monos de {champ?.name ?? 'este campeão'} no Mestre+ agora. {builds.error ?? ''}
+            {builds.mode && builds.mode !== 'SR' ? builds.error : <>Não achei Monos de {champ?.name ?? 'este campeão'} no Mestre+ agora. {builds.error ?? ''}</>}
           </div>
         ) : (
           <div className="grid grid-cols-4 gap-2.5">
@@ -76,6 +76,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col rounded-xl border border-border bg-surface/60 p-4">
               <Title>Runas & Feitiços ({player.kind === 'Mais popular' ? 'mais popular' : (player.alias ?? player.name)})</Title>
+              {builds.mode === 'ARENA' && <p className="mb-2 text-[11.5px] text-muted">Na Arena não tem runas nem feitiços: o botão importa só os itens.</p>}
               <div className="flex flex-1 items-center justify-between gap-3">
                 {build.runes ? <RunesRow page={build.runes} sd={sd} /> : <span className="text-[12px] text-muted">Sem runas</span>}
                 {build.spells && (
@@ -96,7 +97,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
                 className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-gold px-3 py-2 text-[13px] font-semibold text-base transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {importing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                Importar Runas, Feitiços e Build
+                {builds.mode === 'ARENA' ? 'Importar Itens da Arena' : 'Importar Runas, Feitiços e Build'}
               </button>
               {!connected && <span className="mt-1.5 text-[11px] text-muted">Conecte o cliente do LoL para importar.</span>}
               {result && <span className={`mt-1.5 text-[11.5px] ${result.ok ? 'text-positive' : 'text-negative'}`}>{result.message}</span>}
@@ -104,9 +105,10 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
 
             <div className="rounded-xl border border-border bg-surface/60 p-4">
               <Title>
-                Build do Player{enemyName ? ` (Vs ${enemyName})` : ''}
+                {['Mono', 'Main', 'Especialista'].includes(player.kind) ? 'Build do Player' : 'Build'}
+                {enemyName ? ` (Vs ${enemyName})` : ''}
                 <span className="ml-2 font-normal normal-case tracking-normal text-muted">
-                  • {player.kind === 'Mais popular' ? 'o que os Monos mais usam' : player.kind === 'Favorita' ? 'sua build salva' : 'build geral dele no campeão'}
+                  • {buildSubtitle(player, builds.mode ?? 'SR')}
                 </span>
               </Title>
               <BuildRow label="Inicial">
@@ -128,18 +130,30 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-surface/60 p-4">
-            <Title>Ordem de Skills: {build.skillPriority.join(' > ') || '—'}</Title>
-            <SkillGrid build={build} champKey={builds.championKey} sd={sd} />
-          </div>
+          {build.skillOrder.length > 0 && (
+            <div className="rounded-xl border border-border bg-surface/60 p-4">
+              <Title>Ordem de Skills: {build.skillPriority.join(' > ') || '—'}</Title>
+              <SkillGrid build={build} champKey={builds.championKey} sd={sd} />
+            </div>
+          )}
         </>
       )}
     </>
   )
 }
 
+function buildSubtitle(player: OtpPlayer, mode: string): string {
+  if (player.kind === 'Favorita') return 'sua build salva'
+  if (player.kind === 'Vs oponente') return 'a mais jogada nessa matchup, no seu elo'
+  if (mode === 'ARAM') return player.kind === 'Maior WR' ? 'a de maior win rate no ARAM' : 'a mais jogada no ARAM'
+  if (mode === 'ARENA') return player.kind === 'Maior WR' ? 'os itens que mais tiram 1º lugar' : 'os itens mais usados na Arena'
+  if (player.kind === 'Mais popular') return 'o que os Monos mais usam'
+  return 'build geral dele no campeão'
+}
+
 const KIND_STYLE: Record<string, string> = {
   Favorita: 'border-gold/60 bg-gold/15 text-gold',
+  'Vs oponente': 'border-violet-400/50 bg-violet-400/10 text-violet-300',
   'Mais popular': 'border-sky-400/40 bg-sky-400/10 text-sky-300',
   'Maior WR': 'border-positive/40 bg-positive/10 text-positive',
   Mono: 'border-gold/40 bg-gold/10 text-gold',
@@ -149,6 +163,7 @@ const KIND_STYLE: Record<string, string> = {
 
 const KIND_HINT: Record<string, string> = {
   Favorita: 'A build que você salvou para este campeão',
+  'Vs oponente': 'A build mais jogada contra o seu oponente de rota (Lolalytics, no elo escolhido)',
   'Mais popular': 'Junta o que os Monos mais usam (runas, itens e skills)',
   'Maior WR': 'O player com maior win rate (com amostra mínima)',
   Mono: 'Joga quase só esse campeão (60%+ das partidas)',
@@ -157,9 +172,9 @@ const KIND_HINT: Record<string, string> = {
 }
 
 function PlayerCard({ player, selected, onClick, onFavorite }: { player: OtpPlayer; selected: boolean; onClick: () => void; onFavorite: () => void }) {
-  const aggregated = player.kind === 'Mais popular' || player.kind === 'Favorita'
+  const aggregated = player.kind === 'Mais popular' || player.kind === 'Favorita' || player.kind === 'Vs oponente' || !player.tier
   const icon =
-    player.kind === 'Mais popular' ? <BarChart3 size={12} className="shrink-0 text-sky-300" /> : player.kind === 'Maior WR' ? <TrendingUp size={12} className="shrink-0 text-positive" /> : player.kind === 'Favorita' ? <Star size={12} className="shrink-0 fill-gold text-gold" /> : <Swords size={12} className="shrink-0 text-gold" />
+    player.kind === 'Vs oponente' ? <Crosshair size={12} className="shrink-0 text-violet-300" /> : player.kind === 'Mais popular' ? <BarChart3 size={12} className="shrink-0 text-sky-300" /> : player.kind === 'Maior WR' ? <TrendingUp size={12} className="shrink-0 text-positive" /> : player.kind === 'Favorita' ? <Star size={12} className="shrink-0 fill-gold text-gold" /> : <Swords size={12} className="shrink-0 text-gold" />
   return (
     <div
       role="button"
@@ -173,7 +188,7 @@ function PlayerCard({ player, selected, onClick, onFavorite }: { player: OtpPlay
       {selected && <span className="absolute -top-2 right-3 rounded bg-gold px-1.5 text-[9.5px] font-bold uppercase tracking-wide text-base">Selecionado</span>}
       <div className="flex items-center gap-1.5">
         {icon}
-        <span className="truncate text-[13px] font-semibold">{player.kind === 'Mais popular' ? 'Mais popular' : (player.alias ?? player.name)}</span>
+        <span className="truncate text-[13px] font-semibold">{player.alias ?? player.name}</span>
         <button
           type="button"
           title={player.kind === 'Favorita' ? 'Remover dos favoritos' : 'Salvar como favorita'}
@@ -189,7 +204,7 @@ function PlayerCard({ player, selected, onClick, onFavorite }: { player: OtpPlay
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <span title={KIND_HINT[player.kind]} className={`rounded border px-1.5 text-[10px] font-medium ${KIND_STYLE[player.kind]}`}>
           {player.kind}
-          {player.kind === 'Maior WR' ? ` • ${player.alias ?? player.name}` : ''}
+          {player.kind === 'Maior WR' && (player.alias ?? player.name) !== 'Maior WR' && player.tier ? ` • ${player.alias ?? player.name}` : ''}
         </span>
         {player.proStreamer && <span className="rounded border border-border px-1.5 text-[10px] text-muted">{player.proStreamer}</span>}
         {player.vsComp && (
@@ -204,8 +219,9 @@ function PlayerCard({ player, selected, onClick, onFavorite }: { player: OtpPlay
           {player.playRate !== null && !aggregated && ` • ${Math.round(player.playRate * 100)}% no campeão`}
         </span>
         <span className="shrink-0 pl-2 text-right">
+          {player.region === 'Arena' && <span className="text-muted">1º lugar </span>}
           <span className={`font-semibold ${player.winRate >= 55 ? 'text-gold' : 'text-text'}`}>{Math.round(player.winRate)}%</span>
-          <span className="text-muted"> • {player.games}j</span>
+          <span className="text-muted"> • {player.games.toLocaleString('pt-BR')}j</span>
         </span>
       </div>
     </div>

@@ -17,6 +17,7 @@ import type { Settings } from '../shared/types'
  */
 
 export type OverlayMode = 'hidden' | 'full' | 'compact'
+type ShortcutId = 'toggle' | 'cycle' | 'mode'
 
 const FULL = { width: 980, height: 640 }
 const COMPACT = { width: 600, height: 64 }
@@ -26,7 +27,7 @@ type Pos = { x: number; y: number }
 export class OverlayWindow {
   private win: BrowserWindow | null = null
   private mode: OverlayMode = 'hidden'
-  private shortcut: string | null = null
+  private shortcuts: string[] = []
   private inGame = false
   private dead = false
   private champion: string | null = null
@@ -36,8 +37,8 @@ export class OverlayWindow {
   /** false quando outro programa já usa o atalho (o Windows não deixa registrar). */
   shortcutOk = true
   /** Lê as teclas direto (o LoL bloqueia o atalho global com o jogo em foco). */
-  private readonly keys = new KeyWatcher(() => this.onShortcut('teclado'), (m) => this.log(m))
-  private lastShortcutAt = 0
+  private readonly keys = new KeyWatcher((id) => this.onShortcut(id as ShortcutId, 'teclado'), (m) => this.log(m))
+  private lastShortcutAt: Record<string, number> = {}
 
   constructor(
     private readonly getSettings: () => Settings,
@@ -45,6 +46,8 @@ export class OverlayWindow {
     private readonly savePosition: (championKey: string | null, mode: 'full' | 'compact', pos: Pos) => void,
     private readonly onModeChange: (mode: OverlayMode) => void,
     private readonly log: (msg: string) => void = () => {},
+    /** Atalho "trocar build" (o overlay escolhe a próxima build da lista). */
+    private readonly onCycleBuild: () => void = () => {},
   ) {}
 
   getMode(): OverlayMode {
@@ -88,6 +91,11 @@ export class OverlayWindow {
       const s = this.getSettings()
       this.setMode(s.overlayAutoOpen === 'compact' || s.overlayCompactFixed ? 'compact' : 'hidden')
     } else this.setMode('full')
+  }
+
+  /** Atalho "faixa/painel": alterna entre a faixa fina e o painel completo. */
+  toggleCompact(): void {
+    this.setMode(this.mode === 'compact' ? 'full' : 'compact')
   }
 
   setMode(mode: OverlayMode): void {
@@ -192,35 +200,60 @@ export class OverlayWindow {
     this.win = null
   }
 
+  private bindings(): { id: ShortcutId; accel: string }[] {
+    const s = this.getSettings()
+    const list: { id: ShortcutId; accel: string }[] = [
+      { id: 'toggle', accel: s.overlayShortcut },
+      { id: 'cycle', accel: s.overlayCycleShortcut },
+      { id: 'mode', accel: s.overlayModeShortcut },
+    ]
+    // Atalho vazio fica desligado; atalho repetido vale só para o primeiro.
+    const seen = new Set<string>()
+    return list.filter((b) => {
+      const k = b.accel?.trim().toLowerCase()
+      if (!k || seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+  }
+
   private registerShortcut(): void {
-    const accel = this.getSettings().overlayShortcut
-    try {
-      this.shortcutOk =
-        !!accel &&
-        globalShortcut.register(accel, () => this.onShortcut('atalho do Windows'))
-      if (this.shortcutOk) this.shortcut = accel
-    } catch (e) {
-      this.shortcutOk = false
-      this.log(`atalho inválido "${accel}": ${(e as Error).message}`)
+    const list = this.bindings()
+    let mainOk = false
+    for (const b of list) {
+      let ok = false
+      try {
+        ok = globalShortcut.register(b.accel, () => this.onShortcut(b.id, 'atalho do Windows'))
+      } catch (e) {
+        this.log(`atalho inválido "${b.accel}": ${(e as Error).message}`)
+      }
+      if (ok) this.shortcuts.push(b.accel)
+      if (b.id === 'toggle') mainOk = ok
+      this.log(ok ? `atalho ${b.accel} registrado (${b.id})` : `não consegui registrar o atalho ${b.accel} (outro programa usa?)`)
     }
-    this.log(this.shortcutOk ? `atalho ${accel} registrado` : `não consegui registrar o atalho ${accel} (outro programa usa?)`)
-    if (accel) this.keys.start(accel)
+    this.shortcutOk = mainOk
+    this.keys.start(list)
     // Mesmo se o Windows recusar o atalho, o leitor de teclas cobre.
     if (!this.shortcutOk && this.keys.running) this.shortcutOk = true
   }
 
-  /** Os dois caminhos podem pegar o mesmo aperto: só vale um a cada 350 ms. */
-  private onShortcut(via: string): void {
+  /** Os dois caminhos podem pegar o mesmo aperto: só vale um a cada 350 ms por atalho. */
+  private onShortcut(id: ShortcutId, via: string): void {
     const now = Date.now()
-    if (now - this.lastShortcutAt < 350) return
-    this.lastShortcutAt = now
-    this.log(`atalho pressionado (${via})`)
-    this.toggle()
+    if (now - (this.lastShortcutAt[id] ?? 0) < 350) return
+    this.lastShortcutAt[id] = now
+    this.log(`atalho pressionado (${id}, ${via})`)
+    if (id === 'cycle') {
+      this.onCycleBuild()
+      // Trocar a build com o overlay escondido não adianta nada: mostra a faixa.
+      if (this.mode === 'hidden') this.setMode('compact')
+    } else if (id === 'mode') this.toggleCompact()
+    else this.toggle()
   }
 
   private unregisterShortcut(): void {
-    if (this.shortcut) globalShortcut.unregister(this.shortcut)
-    this.shortcut = null
+    for (const a of this.shortcuts) globalShortcut.unregister(a)
+    this.shortcuts = []
     this.keys.stop()
   }
 

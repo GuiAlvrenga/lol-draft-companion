@@ -1,7 +1,10 @@
-import type { ChampionBuilds, ChampionSummary, DraftState, FavoriteBuild, ImportResult, Lane, OtpBuild, OtpPlayer, Settings, StaticData } from '../../shared/types'
+import type { ChampionBuilds, ChampionSummary, DraftState, FavoriteBuild, GameMode, ImportResult, Lane, LanePlan, OtpBuild, OtpPlayer, Settings, StaticData } from '../../shared/types'
 import { orderSpells } from '../../shared/types'
 import { assembleBuilds } from './buildVariants'
+import { traitsFor } from './championTraits'
+import { aramPlayers, arenaPlayers, buildLanePlan, matchupPlayer } from './lolaBuild'
 import type { OtpBuilds } from './providers/otpBuilds'
+import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
 
 /** O que a importação precisa do cliente do LoL (permite testar sem o cliente). */
 export interface BuildImporter {
@@ -9,8 +12,10 @@ export interface BuildImporter {
   getRegion(): Promise<string | null>
   importRunePage(name: string, page: NonNullable<OtpBuild['runes']>): Promise<void>
   setSpells(a: number, b: number): Promise<void>
-  writeItemSet(championKey: string, title: string, blocks: { type: string; items: number[] }[]): Promise<void>
+  writeItemSet(championKey: string, title: string, blocks: { type: string; items: number[] }[], mapId?: number): Promise<void>
 }
+
+const MAP_OF_MODE: Record<GameMode, number> = { SR: 11, ARAM: 12, ARENA: 30 }
 
 /**
  * Acompanha o campeão em foco no Draft (o seu pick ou o hover/recomendação),
@@ -28,6 +33,13 @@ export class BuildService {
   private sd: StaticData | null = null
   /** Último campeão travado na Seleção (o overlay usa no jogo). */
   lastLocked: { championKey: string; lane: Lane | null } | null = null
+  /** Modo da Seleção/partida atual (ARAM e Arena usam builds próprias). */
+  private mode: GameMode = 'SR'
+  /** Oponente de rota e o que veio da página de matchup. */
+  private opponent: string | null = null
+  private vsPlayer: OtpPlayer | null = null
+  private lanePlan: LanePlan | null = null
+  private matchupWanted: string | null = null
 
   constructor(
     private readonly otp: OtpBuilds,
@@ -37,7 +49,75 @@ export class BuildService {
     private readonly onBuilds: (b: ChampionBuilds | null) => void,
     private readonly getFavorite: (championKey: string) => FavoriteBuild | null = () => null,
     private readonly getStatic: () => Promise<StaticData | null> = async () => null,
+    private readonly lola: Pick<MatchupStats, 'matchup' | 'aram' | 'arena' | 'counters'> | null = null,
   ) {}
+
+  /** Modo da partida (vem do mapa da Seleção/partida). Trocar de modo recarrega as builds. */
+  setMode(mode: GameMode): void {
+    if (mode === this.mode) return
+    this.mode = mode
+    this.wanted = null
+    this.setOpponent(null)
+  }
+
+  getMode(): GameMode {
+    return this.mode
+  }
+
+  /** Oponente de rota (Seleção ou partida): habilita a build "Vs oponente" e o plano da lane. */
+  setOpponent(enemyKey: string | null): void {
+    const key = this.mode === 'SR' ? enemyKey : null
+    if (key === this.opponent) return
+    this.opponent = key
+    this.vsPlayer = null
+    this.lanePlan = null
+    this.matchupWanted = null
+    if (this.current) {
+      this.current = { ...this.current, opponentKey: key, lanePlan: null }
+      this.reassemble()
+    }
+    void this.loadMatchup()
+  }
+
+  private async loadMatchup(): Promise<void> {
+    const cur = this.current
+    const enemyKey = this.opponent
+    if (!this.lola || !cur || !enemyKey || !cur.lane || this.mode !== 'SR') return
+    const champs = this.getChampions()
+    const me = champs.find((c) => c.key === cur.championKey)
+    const enemy = champs.find((c) => c.key === enemyKey)
+    if (!me || !enemy) return
+    const id = `${me.key}:${enemy.key}:${cur.lane}`
+    if (this.matchupWanted === id) return
+    this.matchupWanted = id
+    const lane = cur.lane
+    const [mine, theirs, table, sd] = await Promise.all([
+      this.lola.matchup(lolalyticsSlug(me.id), lane, lolalyticsSlug(enemy.id)).catch(() => null),
+      this.lola.matchup(lolalyticsSlug(enemy.id), lane, lolalyticsSlug(me.id)).catch(() => null),
+      this.lola.counters(lolalyticsSlug(me.id), lane, lane).catch(() => null),
+      this.getStatic().catch(() => null),
+    ])
+    if (this.matchupWanted !== id || !this.current || this.current.championKey !== me.key) return
+    if (sd) this.sd = sd
+    const e = table?.vs[enemy.key]
+    const matchupWr = table && e ? Math.round(normalizeWr(e.vsWr, table.avgWr) * 10) / 10 : null
+    this.vsPlayer = matchupPlayer(mine, enemy.name, this.sd)
+    this.lanePlan = mine
+      ? buildLanePlan({
+          enemyKey: enemy.key,
+          enemyName: enemy.name,
+          mine,
+          theirs,
+          matchupWr,
+          myBuild: this.vsPlayer?.build ?? this.raw[0]?.build ?? null,
+          myTraits: traitsFor(me),
+          enemyTraits: traitsFor(enemy),
+          sd: this.sd,
+        })
+      : null
+    this.current = { ...this.current, opponentKey: enemy.key, lanePlan: this.lanePlan }
+    this.reassemble(true)
+  }
 
   /** Inimigos atuais (Draft ou partida): a build "Melhor vs comp" depende deles. */
   setEnemies(keys: string[]): void {
@@ -47,21 +127,34 @@ export class BuildService {
     this.reassemble()
   }
 
-  /** A favorita mudou: monta a lista de novo, mantendo a build selecionada. */
-  reassemble(): void {
+  /**
+   * A favorita (ou a build vs oponente) mudou: monta a lista de novo, mantendo a
+   * build selecionada. Com `preferVs`, a build "Vs oponente" que acabou de chegar
+   * vira a selecionada se você ainda estava na primeira opção.
+   */
+  reassemble(preferVs = false): void {
     if (!this.current || this.current.loading) return
+    const prevIdx = this.selected
     const prevId = this.selectedPlayer()?.id
     const players = this.assemble(this.current.championKey)
     this.current = { ...this.current, players }
     const idx = players.findIndex((p) => p.id === prevId)
-    this.selected = idx >= 0 ? idx : 0
+    const vsIdx = players.findIndex((p) => p.id === 'vs')
+    this.selected = preferVs && vsIdx >= 0 && prevIdx === 0 && prevId !== 'favorite' ? vsIdx : idx >= 0 ? idx : 0
     this.onBuilds(this.current)
   }
 
   private assemble(championKey: string): OtpPlayer[] {
     const champs = this.getChampions()
+    const fav = this.getFavorite(championKey)
+    if (this.mode !== 'SR') {
+      // ARAM/Arena: as builds já vêm agregadas do Lolalytics.
+      return [...assembleBuilds([], fav, [], this.sd), ...this.raw]
+    }
     const enemies = this.enemyKeys.map((k) => champs.find((c) => c.key === k)).filter((c): c is ChampionSummary => !!c)
-    return assembleBuilds(this.raw, this.getFavorite(championKey), enemies, this.sd)
+    const list = assembleBuilds(this.raw, fav, enemies, this.sd)
+    if (this.vsPlayer) list.splice(fav ? 1 : 0, 0, this.vsPlayer)
+    return list
   }
 
   /** Salva (ou remove, se já for) a build da posição como favorita do campeão. */
@@ -101,9 +194,13 @@ export class BuildService {
       return
     }
     this.setEnemies((state.enemies ?? []).map((e) => e.championKey ?? '').filter(Boolean))
+    if (state.mode) this.setMode(state.mode)
     const key = state.myChampionKey ?? state.focus?.allyKey ?? null
     const lane = state.myLane
     if (key) void this.load(key, lane)
+    // Só o oponente travado (hover do inimigo não aparece para você).
+    const opp = (state.enemies ?? []).find((e) => e.isLaneOpponent && e.championKey && !e.hover)
+    this.setOpponent(opp?.championKey ?? null)
 
     const me = state.allies.find((a) => a.isMe)
     if (me?.championKey && !me.hover && !state.demo) {
@@ -114,36 +211,43 @@ export class BuildService {
 
   /** Carrega (ou reaproveita) os Monos de um campeão. Chamadas simultâneas dividem a mesma busca. */
   load(championKey: string, lane: Lane | null): Promise<ChampionBuilds> {
-    const id = `${championKey}:${lane ?? ''}`
+    const mode = this.mode
+    if (mode !== 'SR') lane = null
+    const id = `${mode}:${championKey}:${lane ?? ''}`
     if (this.inflight?.id === id) return this.inflight.promise
     if (this.current && this.wanted === id && !this.current.loading && this.current.players.length) return Promise.resolve(this.current)
     this.wanted = id
     this.selected = 0
     this.raw = []
+    this.vsPlayer = null
+    this.lanePlan = null
+    this.matchupWanted = null
     // A favorita aparece na hora, antes de o DeepLoL responder.
     const fav = this.getFavorite(championKey)
-    this.current = { championKey, lane, players: fav ? this.assemble(championKey) : [], loading: true, error: null }
+    this.current = { championKey, lane, players: fav ? this.assemble(championKey) : [], loading: true, error: null, mode, opponentKey: this.opponent, lanePlan: null }
     this.onBuilds(this.current)
     const promise = (async () => {
-      const region = this.lcu.connected ? await this.lcu.getRegion().catch(() => null) : null
-      const [players, sd] = await Promise.all([
-        this.otp.topPlayers(championKey, lane, region, 10).catch(() => [] as OtpPlayer[]),
-        this.getStatic().catch(() => null),
-      ])
+      const sd = await this.getStatic().catch(() => null)
       if (sd) this.sd = sd
+      const players = await this.fetchPlayers(championKey, lane, mode)
       const withBuild = players.filter((p) => p.build)
       if (this.wanted === id) this.raw = withBuild
       const list = this.wanted === id ? this.assemble(championKey) : withBuild
+      const empty = mode === 'SR' ? 'Nenhum Mono encontrado para este campeão.' : `Sem build de ${mode === 'ARAM' ? 'ARAM' : 'Arena'} para este campeão.`
       const result: ChampionBuilds = {
         championKey,
         lane,
         players: list,
         loading: false,
-        error: list.length ? null : (this.otp.lastError ?? 'Nenhum Mono encontrado para este campeão.'),
+        error: list.length ? null : ((mode === 'SR' ? this.otp.lastError : null) ?? empty),
+        mode,
+        opponentKey: this.opponent,
+        lanePlan: this.lanePlan,
       }
       if (this.wanted === id) {
         this.current = result
         this.onBuilds(result)
+        void this.loadMatchup()
       }
       return result
     })().finally(() => {
@@ -151,6 +255,18 @@ export class BuildService {
     })
     this.inflight = { id, promise }
     return promise
+  }
+
+  private async fetchPlayers(championKey: string, lane: Lane | null, mode: GameMode): Promise<OtpPlayer[]> {
+    if (mode !== 'SR') {
+      const champ = this.getChampions().find((c) => c.key === championKey)
+      if (!champ || !this.lola) return []
+      const slug = lolalyticsSlug(champ.id)
+      if (mode === 'ARAM') return aramPlayers(await this.lola.aram(slug).catch(() => null), this.sd)
+      return arenaPlayers(await this.lola.arena(slug).catch(() => null))
+    }
+    const region = this.lcu.connected ? await this.lcu.getRegion().catch(() => null) : null
+    return this.otp.topPlayers(championKey, lane, region, 10).catch(() => [] as OtpPlayer[])
   }
 
   /** Importa runas + feitiços (+ Item Set, se ativado) do player selecionado. */
@@ -184,7 +300,7 @@ export class BuildService {
     }
     if (itemSet) {
       await this.lcu
-        .writeItemSet(championKey, `${champName} • ${player.name} (Draft Companion)`, itemSetBlocks(build))
+        .writeItemSet(championKey, `${champName} • ${player.name} (Draft Companion)`, itemSetBlocks(build), MAP_OF_MODE[this.mode])
         .then(() => applied.push('Item Set'))
         .catch((e: Error) => errors.push(`Item Set (${e.message})`))
     }
@@ -205,7 +321,7 @@ export class BuildService {
     const player = builds.players[this.selected] ?? builds.players[0]
     if (!player?.build) return
     if (s.autoImportRunes) await this.apply(championKey, player, s.itemSetInShop)
-    else await this.lcu.writeItemSet(championKey, `${championKey} • ${player.name}`, itemSetBlocks(player.build)).catch(() => undefined)
+    else await this.lcu.writeItemSet(championKey, `${championKey} • ${player.name}`, itemSetBlocks(player.build), MAP_OF_MODE[this.mode]).catch(() => undefined)
   }
 
   /** Nova Seleção de Campeões: libera a importação automática de novo. */
@@ -219,5 +335,5 @@ export function itemSetBlocks(b: OtpBuild): { type: string; items: number[] }[] 
     { type: 'Início', items: b.startItems },
     { type: 'Core', items: [...(b.boots ? [b.boots] : []), ...b.coreItems] },
     { type: 'Situacionais', items: b.situational },
-  ]
+  ].filter((blk) => blk.items.length)
 }

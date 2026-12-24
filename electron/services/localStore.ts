@@ -90,6 +90,13 @@ export class LocalStore {
     this.save()
   }
 
+  /** Completa uma partida já salva (ex.: o PDL só atualiza depois do fim). */
+  updateHistory(at: number, patch: Partial<MatchRecord>): void {
+    if (!this.data.history.some((h) => h.at === at)) return
+    this.data = { ...this.data, history: this.data.history.map((h) => (h.at === at ? { ...h, ...patch } : h)) }
+    this.save()
+  }
+
   clearHistory(): void {
     this.data = { ...this.data, history: [] }
     this.save()
@@ -109,6 +116,8 @@ export function normalize(raw: Partial<StoreData>): StoreData {
   const s = { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) }
   const settings: Settings = {
     overlayShortcut: typeof s.overlayShortcut === 'string' && s.overlayShortcut ? s.overlayShortcut : DEFAULT_SETTINGS.overlayShortcut,
+    overlayCycleShortcut: typeof s.overlayCycleShortcut === 'string' ? s.overlayCycleShortcut : DEFAULT_SETTINGS.overlayCycleShortcut,
+    overlayModeShortcut: typeof s.overlayModeShortcut === 'string' ? s.overlayModeShortcut : DEFAULT_SETTINGS.overlayModeShortcut,
     overlayCompactFixed: Boolean(s.overlayCompactFixed),
     autoAccept: Boolean(s.autoAccept),
     autoAcceptDelayMs: clamp(Number(s.autoAcceptDelayMs) || 0, 0, 10_000),

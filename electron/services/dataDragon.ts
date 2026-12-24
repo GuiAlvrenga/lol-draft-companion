@@ -150,7 +150,7 @@ export class DataDragon {
         { data: Record<string, { key: string; name: string; image: { full: string } }> },
         { id: number; name: string; icon: string; slots: { runes: { id: number; name: string; icon: string }[] }[] }[],
       ]
-      const out: StaticData = { version, items: {}, spells: {}, runes: {}, abilities: {} }
+      const out: StaticData = { version, items: {}, spells: {}, runes: {}, abilities: {}, runeStyle: {} }
       for (const [id, it] of Object.entries(items.data)) {
         // Marca anti-cura pela descrição (não existe tag para isso no Data Dragon).
         const tags = /Feridas Dolorosas|Grievous/i.test(it.description) ? [...it.tags, 'AntiHeal'] : it.tags
@@ -159,7 +159,11 @@ export class DataDragon {
       for (const sp of Object.values(spells.data)) out.spells[sp.key] = { name: sp.name, image: sp.image.full }
       for (const style of Array.isArray(runes) ? runes : []) {
         out.runes[style.id] = { name: style.name, icon: style.icon }
-        for (const slot of style.slots) for (const r of slot.runes) out.runes[r.id] = { name: r.name, icon: r.icon }
+        for (const slot of style.slots)
+          for (const r of slot.runes) {
+            out.runes[r.id] = { name: r.name, icon: r.icon }
+            out.runeStyle![r.id] = style.id
+          }
       }
       this.staticCache = out
       return out

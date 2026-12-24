@@ -16,6 +16,7 @@ import {
   Star,
   Swords,
   Target,
+  Timer,
   Users,
   X,
   Zap,
@@ -26,6 +27,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChampionSummary, LaneSide, ObjectiveCount, OverlayBlockId, OverlayBlocks, OverlayState, Settings, StaticData, StoreData, ThreatInfo } from '../../shared/types'
 import { DEFAULT_SETTINGS } from '../../shared/types'
 import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
+import { LanePlanCard } from '../components/LanePlanCard'
 import { championIcon } from '../lib/dd'
 import { laneLabel, verdictLabel } from '../lib/format'
 
@@ -36,7 +38,7 @@ import { laneLabel, verdictLabel } from '../lib/format'
 
 /** Antes dos 14 min o foco é a lane; depois, itens e ameaças. */
 const EARLY_HIDDEN: OverlayBlockId[] = ['teamGold', 'resists']
-const LATE_HIDDEN: OverlayBlockId[] = ['skills', 'spike', 'lane']
+const LATE_HIDDEN: OverlayBlockId[] = ['skills', 'spike', 'lane', 'lanePlan']
 const PHASE_SPLIT_SEC = 14 * 60
 
 function effectiveBlocks(settings: Settings, store: StoreData | null, state: OverlayState): OverlayBlocks {
@@ -47,7 +49,9 @@ function effectiveBlocks(settings: Settings, store: StoreData | null, state: Ove
     for (const b of hide) base[b] = false
   }
   // Tela de carregamento: ainda não há números da partida, só a comp.
-  if (state.loading) for (const b of ['lane', 'cs', 'teamGold', 'resists', 'objectives', 'spike'] as const) base[b] = false
+  if (state.loading) for (const b of ['lane', 'cs', 'teamGold', 'resists', 'objectives', 'spike', 'timers'] as const) base[b] = false
+  // ARAM e Arena: sem rota, sem meta de CS e sem dragão/barão.
+  if (state.mode && state.mode !== 'SR') for (const b of ['lane', 'cs', 'objectives', 'timers', 'lanePlan', 'note'] as const) base[b] = false
   return base
 }
 
@@ -100,7 +104,7 @@ export function OverlayApp() {
   return (
     <>
       {state.compact ? (
-        <CompactStrip state={state} champs={champs} sd={sd} settings={settings} />
+        <CompactStrip state={state} champs={champs} sd={sd} settings={settings} blocks={blocks} />
       ) : (
         <FullPanel state={state} champs={champs} sd={sd} settings={settings} blocks={blocks} />
       )}
@@ -119,9 +123,11 @@ function DragHandle({ size = 14 }: { size?: number }) {
   )
 }
 
-function CompactStrip({ state, champs, sd, settings }: { state: OverlayState; champs: Record<string, ChampionSummary>; sd: StaticData | null; settings: Settings }) {
+function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayState; champs: Record<string, ChampionSummary>; sd: StaticData | null; settings: Settings; blocks: OverlayBlocks }) {
   const me = state.myChampionKey ? champs[state.myChampionKey] : undefined
   const buy = state.buyAlert
+  // Faixa: só o objetivo que nasce em até 90 s (ou que já está vivo).
+  const soon = blocks.timers ? (state.upcoming ?? []).find((o) => o.spawnAt - state.gameTime <= 90) : undefined
   const start = state.build?.startItems ?? []
   return (
     <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy ? 'buy-glow border-gold' : 'border-gold/30'}`}>
@@ -159,10 +165,16 @@ function CompactStrip({ state, champs, sd, settings }: { state: OverlayState; ch
         {state.nextSkill && me ? <AbilityIcon champKey={me.key} skill={state.nextSkill} sd={sd} size={28} /> : <span className="text-muted">—</span>}
         {state.nextSkill && <span className="text-[13px] font-bold text-gold">{state.nextSkill}</span>}
       </div>
-      {state.cs && settings.overlayBlocks.cs && (
+      {soon && (
         <>
           <span className="h-8 w-px bg-border" />
-          <span className={`text-[12px] tabular-nums ${state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-muted'}`} title={`Meta: ${state.cs.target} CS/min`}>
+          <ObjectiveTimer o={soon} gameTime={state.gameTime} />
+        </>
+      )}
+      {state.cs && blocks.cs && (
+        <>
+          <span className="h-8 w-px bg-border" />
+          <span className={`whitespace-nowrap text-[12px] tabular-nums ${state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-muted'}`} title={`Meta: ${state.cs.target} CS/min`}>
             {state.cs.perMin.toFixed(1)} CS/min
           </span>
         </>
@@ -210,7 +222,13 @@ function FullPanel({
         <ChampImg champ={me} version={sd?.version ?? null} size={40} round />
         <div className="min-w-0">
           <div className="truncate text-[16px] font-semibold">
-            {me?.name ?? 'Seu campeão'} {state.myLane && <>• {laneLabel[state.myLane]}</>} <span className="font-normal text-muted">vs</span> {enemy?.name ?? '?'}
+            {me?.name ?? 'Seu campeão'} {state.myLane && <>• {laneLabel[state.myLane]}</>}
+            {(!state.mode || state.mode === 'SR') && (
+              <>
+                {' '}
+                <span className="font-normal text-muted">vs</span> {enemy?.name ?? '?'}
+              </>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             {state.verdict !== 'UNKNOWN' && (
@@ -221,6 +239,7 @@ function FullPanel({
             )}
             {state.profileActive && <span className="rounded border border-border px-1.5 text-[10px] text-muted">Perfil do campeão</span>}
             {state.loading && <span className="rounded border border-gold/40 bg-gold/10 px-1.5 text-[10px] text-gold">Tela de carregamento</span>}
+            {state.mode && state.mode !== 'SR' && <span className="rounded border border-sky-400/40 bg-sky-400/10 px-1.5 text-[10px] text-sky-300">{state.mode === 'ARAM' ? 'ARAM' : 'Arena'}</span>}
           </div>
         </div>
 
@@ -237,7 +256,7 @@ function FullPanel({
               </span>
             )}
           </span>
-          <IconBtn title="Próxima build" onClick={() => void window.companion.overlay.cyclePlayer(1)} disabled={state.players.length < 2}>
+          <IconBtn title={`Próxima build${settings.overlayCycleShortcut ? ` (${settings.overlayCycleShortcut})` : ''}`} onClick={() => void window.companion.overlay.cyclePlayer(1)} disabled={state.players.length < 2}>
             <ChevronRight size={15} />
           </IconBtn>
         </div>
@@ -355,6 +374,12 @@ function FullPanel({
             </div>
           )}
 
+          {blocks.lanePlan && state.lanePlan && me && state.lanePlan.enemyKey === state.enemyKey && (
+            <Section icon={<Flag size={13} />} title="Plano da Lane">
+              <LanePlanCard plan={state.lanePlan} myKey={me.key} champs={champs} compact />
+            </Section>
+          )}
+
           {blocks.note && <NoteBox state={state} enemyName={enemy?.name ?? null} />}
         </div>
 
@@ -405,6 +430,16 @@ function FullPanel({
           )}
 
           {blocks.teamGold && state.teamGold && <TeamGold tg={state.teamGold} />}
+
+          {blocks.timers && state.upcoming && state.upcoming.length > 0 && (
+            <Section icon={<Timer size={13} />} title="Próximos objetivos">
+              <div className="flex flex-wrap gap-1.5">
+                {state.upcoming.map((o) => (
+                  <ObjectiveTimer key={o.id} o={o} gameTime={state.gameTime} boxed />
+                ))}
+              </div>
+            </Section>
+          )}
 
           {blocks.objectives && state.objectives && <Objectives ally={state.objectives.ally} enemy={state.objectives.enemy} />}
         </div>
@@ -562,6 +597,24 @@ function Objectives({ ally, enemy }: { ally: ObjectiveCount; enemy: ObjectiveCou
         {row('Inimigo', enemy, 'text-negative')}
       </div>
     </Section>
+  )
+}
+
+function clock(sec: number): string {
+  const s = Math.max(0, Math.round(sec))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** "Dragão em 1:20" ou "Dragão VIVO" (o mesmo tempo que o placar do jogo mostra). */
+function ObjectiveTimer({ o, gameTime, boxed = false }: { o: NonNullable<OverlayState['upcoming']>[number]; gameTime: number; boxed?: boolean }) {
+  const left = o.spawnAt - gameTime
+  const alive = left <= 0
+  const tone = alive ? 'text-positive' : left <= 60 ? 'text-gold' : 'text-text'
+  return (
+    <span className={`flex items-center gap-1 whitespace-nowrap text-[12px] tabular-nums ${boxed ? 'rounded-md border border-border bg-surface/50 px-2 py-1' : ''}`}>
+      <span className="text-muted">{o.label}</span>
+      <span className={`font-semibold ${tone}`}>{alive ? 'VIVO' : clock(left)}</span>
+    </span>
   )
 }
 

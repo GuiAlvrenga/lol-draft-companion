@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import https from 'node:https'
 import { join } from 'node:path'
 import WebSocket from 'ws'
-import type { GameflowPhase, LcuStatus, PersonalStats, RunePage } from '../../shared/types'
+import type { GameflowPhase, LcuStatus, PersonalStats, RankSnapshot, RunePage } from '../../shared/types'
 
 /**
  * Cliente da LCU API (League Client Update).
@@ -304,6 +304,26 @@ export class LcuClient {
     return typeof r?.map?.id === 'number' ? r.map.id : null
   }
 
+  /** Fila da partida atual (420 = Solo/Duo, 440 = Flex); null se não der para saber. */
+  async getQueueId(): Promise<number | null> {
+    const r = await this.request<{ gameData?: { queue?: { id?: number } } }>('GET', '/lol-gameflow/v1/session').catch(() => null)
+    return typeof r?.gameData?.queue?.id === 'number' ? r.gameData.queue.id : null
+  }
+
+  /** Elo atual na Solo/Duo e na Flex (com o total de partidas, para saber quando o PDL mudou). */
+  async getRanked(): Promise<Record<'SOLO' | 'FLEX', (RankSnapshot & { games: number }) | null> | null> {
+    const r = await this.request<{ queueMap?: Record<string, { tier?: string; division?: string; leaguePoints?: number; wins?: number; losses?: number }> }>(
+      'GET',
+      '/lol-ranked/v1/current-ranked-stats',
+    ).catch(() => null)
+    if (!r?.queueMap) return null
+    const snap = (q?: { tier?: string; division?: string; leaguePoints?: number; wins?: number; losses?: number }) =>
+      q?.tier && q.tier !== 'NONE' && q.tier !== ''
+        ? { tier: q.tier, division: q.division ?? '', lp: Number(q.leaguePoints) || 0, games: (Number(q.wins) || 0) + (Number(q.losses) || 0) }
+        : null
+    return { SOLO: snap(r.queueMap.RANKED_SOLO_5x5), FLEX: snap(r.queueMap.RANKED_FLEX_SR) }
+  }
+
   get connected(): boolean {
     return this.status.connected
   }
@@ -314,16 +334,17 @@ export class LcuClient {
   }
 
   /** Grava um Item Set na loja do jogo para o campeão (substitui o anterior criado pelo app). */
-  async writeItemSet(championKey: string, title: string, blocks: { type: string; items: number[] }[]): Promise<void> {
+  async writeItemSet(championKey: string, title: string, blocks: { type: string; items: number[] }[], mapId = 11): Promise<void> {
     const me = await this.request<{ summonerId: number }>('GET', '/lol-summoner/v1/current-summoner')
     const path = `/lol-item-sets/v1/item-sets/${me.summonerId}/sets`
     const current = await this.request<{ accountId?: number; itemSets: Record<string, unknown>[]; timestamp?: number }>('GET', path)
-    const uid = `draft-companion-${championKey}`
+    // Um Item Set por campeão e por mapa (o de ARAM não apaga o de Summoner's Rift).
+    const uid = mapId === 11 ? `draft-companion-${championKey}` : `draft-companion-${championKey}-${mapId}`
     const set = {
       uid,
       title: title.slice(0, 60),
       associatedChampions: [Number(championKey)],
-      associatedMaps: [11],
+      associatedMaps: [mapId],
       blocks: blocks
         .filter((b) => b.items.length)
         .map((b) => ({ type: b.type, items: aggregate(b.items).map(([id, count]) => ({ id: String(id), count })) })),

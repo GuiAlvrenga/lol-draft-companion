@@ -51,8 +51,17 @@ export function parseAccelerator(accel: string): { mods: number[]; key: number }
   return key === null ? null : { mods, key }
 }
 
-/** Script do PowerShell que avisa "hit" a cada aperto do atalho. */
-export function watcherScript(mods: number[], key: number, parentPid: number): string {
+export interface KeyBinding {
+  id: string
+  mods: number[]
+  key: number
+}
+
+/** Script do PowerShell que avisa "hit <id>" a cada aperto de um dos atalhos. */
+export function watcherScript(bindings: KeyBinding[], parentPid: number): string {
+  const list = bindings
+    .filter((b) => /^[a-z0-9]+$/i.test(b.id))
+    .map((b) => `@{ id = '${b.id}'; key = ${Math.trunc(b.key)}; mods = @(${b.mods.map((m) => Math.trunc(m)).join(',')}); was = $false }`)
   return [
     "$ErrorActionPreference = 'Stop'",
     "[Console]::Out.WriteLine('mode ' + $ExecutionContext.SessionState.LanguageMode)",
@@ -63,20 +72,20 @@ export function watcherScript(mods: number[], key: number, parentPid: number): s
     '$m = $tb.DefinePInvokeMethod("GetAsyncKeyState", "user32.dll", [System.Reflection.MethodAttributes]"Public, Static, PinvokeImpl", [System.Reflection.CallingConventions]::Standard, [Int16], [Type[]]@([Int32]), [System.Runtime.InteropServices.CallingConvention]::Winapi, [System.Runtime.InteropServices.CharSet]::Auto)',
     '$m.SetImplementationFlags([System.Reflection.MethodImplAttributes]::PreserveSig)',
     '$u = $tb.CreateType()',
-    `$mods = @(${mods.join(',')})`,
-    `$key = ${key}`,
+    `$binds = @(${list.join(', ')})`,
     `$parent = ${parentPid}`,
     "[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()",
-    '$was = $false',
     '$n = 0',
     'while ($true) {',
-    '  $down = ($u::GetAsyncKeyState($key) -band 0x8000) -ne 0',
-    '  if ($down -and -not $was) {',
-    '    $ok = $true',
-    '    foreach ($v in $mods) { if (($u::GetAsyncKeyState($v) -band 0x8000) -eq 0) { $ok = $false } }',
-    "    if ($ok) { [Console]::Out.WriteLine('hit'); [Console]::Out.Flush() }",
+    '  foreach ($b in $binds) {',
+    '    $down = ($u::GetAsyncKeyState($b.key) -band 0x8000) -ne 0',
+    '    if ($down -and -not $b.was) {',
+    '      $ok = $true',
+    '      foreach ($v in $b.mods) { if (($u::GetAsyncKeyState($v) -band 0x8000) -eq 0) { $ok = $false } }',
+    "      if ($ok) { [Console]::Out.WriteLine('hit ' + $b.id); [Console]::Out.Flush() }",
+    '    }',
+    '    $b.was = $down',
     '  }',
-    '  $was = $down',
     '  Start-Sleep -Milliseconds 25',
     '  $n++',
     // A cada ~2 s confere se o app ainda está aberto; se não, sai.
@@ -93,13 +102,14 @@ export type Spawner = (file: string, args: string[]) => ChildProcess
 
 export class KeyWatcher {
   private child: ChildProcess | null = null
-  private accel: string | null = null
+  /** Atalhos do processo atual (chave estável para não reabrir à toa). */
+  private sig: string | null = null
   private restarts = 0
-  /** Atalho que deve estar ativo (null = parado de propósito). */
-  private wanted: string | null = null
+  /** Atalhos que devem estar ativos (null = parado de propósito). */
+  private wanted: { id: string; accel: string }[] | null = null
 
   constructor(
-    private readonly onHit: () => void,
+    private readonly onHit: (id: string) => void,
     private readonly log: (msg: string) => void = () => {},
     private readonly spawner: Spawner = (file, args) => spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
     private readonly platform: string = process.platform,
@@ -109,22 +119,30 @@ export class KeyWatcher {
     return this.child !== null
   }
 
-  start(accel: string): void {
+  /** Começa a ler as teclas dos atalhos dados (id -> atalho no formato do Electron). */
+  start(bindings: { id: string; accel: string }[]): void {
     if (this.platform !== 'win32') return
-    if (this.child && this.accel === accel) return
+    const list = bindings.filter((b) => b.accel)
+    const sig = JSON.stringify(list)
+    if (this.child && this.sig === sig) return
     this.stop()
-    this.wanted = accel
-    this.spawnWatcher(accel)
+    if (!list.length) return
+    this.wanted = list
+    this.spawnWatcher(list)
   }
 
-  private spawnWatcher(accel: string): void {
-    const parsed = parseAccelerator(accel)
-    if (!parsed) {
-      this.log(`leitor de teclas: não entendi o atalho "${accel}"`)
-      return
+  private spawnWatcher(list: { id: string; accel: string }[]): void {
+    const parsed: KeyBinding[] = []
+    for (const b of list) {
+      const p = parseAccelerator(b.accel)
+      if (p) parsed.push({ id: b.id, ...p })
+      else this.log(`leitor de teclas: não entendi o atalho "${b.accel}"`)
     }
-    this.accel = accel
-    const script = watcherScript(parsed.mods, parsed.key, process.pid)
+    if (!parsed.length) return
+    const sig = JSON.stringify(list)
+    this.sig = sig
+    const label = list.map((b) => b.accel).join(', ')
+    const script = watcherScript(parsed, process.pid)
     let child: ChildProcess
     try {
       child = this.spawner('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePowerShell(script)])
@@ -136,10 +154,11 @@ export class KeyWatcher {
     if (child.stdout) {
       createInterface({ input: child.stdout }).on('line', (line) => {
         const l = line.trim()
-        if (l === 'hit') this.onHit()
+        if (l === 'hit') this.onHit(list[0].id)
+        else if (l.startsWith('hit ')) this.onHit(l.slice(4))
         else if (l === 'ready') {
           this.restarts = 0
-          this.log(`leitor de teclas pronto (${accel})`)
+          this.log(`leitor de teclas pronto (${label})`)
         } else if (l.startsWith('mode ')) this.log(`leitor de teclas: PowerShell em ${l.slice(5)}`)
       })
     }
@@ -153,12 +172,12 @@ export class KeyWatcher {
       if (this.child !== child) return
       this.child = null
       this.log(`leitor de teclas saiu (código ${code})`)
-      this.accel = null
+      this.sig = null
       // Caiu sozinho: tenta de novo algumas vezes, sem ficar em laço.
-      if (this.wanted === accel && this.restarts < 3) {
+      if (this.wanted && JSON.stringify(this.wanted) === sig && this.restarts < 3) {
         this.restarts++
         setTimeout(() => {
-          if (this.wanted === accel && !this.child) this.spawnWatcher(accel)
+          if (this.wanted && JSON.stringify(this.wanted) === sig && !this.child) this.spawnWatcher(this.wanted)
         }, 2000)
       }
     })
@@ -167,7 +186,7 @@ export class KeyWatcher {
   stop(): void {
     const c = this.child
     this.child = null
-    this.accel = null
+    this.sig = null
     this.wanted = null
     this.restarts = 0
     if (c && !c.killed) {

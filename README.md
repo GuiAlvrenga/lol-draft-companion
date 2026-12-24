@@ -45,6 +45,17 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.3.0
+
+- **Plano da lane**: no Draft (e no overlay até os 14 min), quem é mais forte cedo (até 25 min), no meio (25–35) e no fim (35+) contra o seu oponente, com uma dica e os power spikes dos dois. Vem do win rate por duração da partida no Lolalytics, no elo escolhido.
+- **Build contra o oponente**: nova build "Vs <campeão>", a mais jogada nessa matchup específica (runas, feitiços, itens e skills). Quando chega, vira a selecionada (a não ser que você tenha uma favorita ou já tenha escolhido outra).
+- **Próximo objetivo**: o overlay mostra quando nasce o próximo dragão (ou Ancião), as Vastilarvas, o Arauto e o Barão, com as regras do patch 26 (Barão aos 20:00). A faixa fina mostra o que nasce em até 90 s.
+- **Mais atalhos**: Ctrl+Z troca a build do overlay e Ctrl+B alterna entre a faixa e o painel. Dá para trocar ou desligar (Backspace) nas Configurações.
+- **Evolução de PDL**: em ranqueadas (Solo/Duo e Flex), o app guarda o PDL antes e depois de cada partida e mostra um gráfico por dia no Histórico.
+- **Pós-jogo completo**: CS aos 10 min, mortes até os 10 min e ouro em itens contra o oponente (aos 10 min e no fim), comparados com a sua média.
+- **Nota rápida**: no fim da partida, um campo para anotar o que aprendeu na matchup. A nota volta no Draft e no overlay na próxima vez.
+- **ARAM e Arena**: builds próprias do Lolalytics (ARAM: runas, feitiços, itens e skills; Arena: os 4 itens mais usados e os que mais tiram 1º lugar). O overlay também funciona nesses modos, sem o que é de rota.
+
 ## Novidades da 1.2.1
 
 - **Ctrl+X dentro do jogo, de outro jeito:** mesmo com o app como administrador, o LoL bloqueia o atalho global do Windows. Agora, durante a partida, o app também lê o teclado direto (função `GetAsyncKeyState` do Windows), pelo PowerShell do próprio Windows. Não entra DLL nem .exe novo, então o Controle Inteligente de Aplicativos não bloqueia. Esse leitor só roda durante a partida e fecha sozinho junto com o app. O `overlay.log` registra se ele abriu ("leitor de teclas pronto") e cada aperto ("atalho pressionado (teclado)").

@@ -1,4 +1,5 @@
 import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
+import { modeFromMap } from '../../shared/types'
 import type { BuildService } from './buildService'
 import { classifyMatchup } from './draftEngine'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
@@ -10,6 +11,8 @@ import {
   laneSide,
   newEnemyItems,
   objectives,
+  upcomingObjectives,
+  itemGold,
   teamGold,
   findChampion,
   findMe,
@@ -43,6 +46,8 @@ export class OverlayService {
   private loading: LiveGameData | null = null
   /** A API ao vivo já respondeu nesta partida: daí em diante, nada de dados da Seleção. */
   private seenLive = false
+  /** Retrato aos 10 minutos (CS, mortes e ouro em itens contra o oponente), para o pós-jogo. */
+  private at10: { cs: number; deaths: number; goldDiff: number | null } | null = null
 
   constructor(
     private readonly live: { allGameData(): Promise<LiveGameData | null> },
@@ -118,21 +123,23 @@ export class OverlayService {
 
   async update(data: LiveGameData | null, loading = false): Promise<void> {
     const wasInGame = this.inGame
-    // Só Summoner's Rift faz sentido (builds e rotas); ARAM e afins ficam de fora.
-    if (!data || (data.gameData?.mapNumber && data.gameData.mapNumber !== 11)) {
+    // Summoner's Rift, ARAM e Arena; outros modos ficam de fora.
+    const mode = data ? modeFromMap(data.gameData?.mapNumber) : null
+    if (!data || !mode) {
       if (wasInGame) {
         this.inGame = false
         this.warned = false
         this.log('partida terminou')
-        if (this.last && this.last.rec.durationSec >= 300) {
-          this.opts.onMatchEnd?.({ ...this.last.rec, at: Date.now(), win: this.last.result })
-        }
+        const finished = this.last && this.last.rec.durationSec >= 300 ? { ...this.last.rec, at: Date.now(), win: this.last.result } : null
         this.last = null
+        this.at10 = null
         this.enemyItems.clear()
         this.alerts = []
         this.matchupCache.clear()
         this.emit(null)
         this.onGame(false)
+        // Depois de fechar o overlay: salvar no histórico mexe nas configurações e não pode reabri-lo.
+        if (finished) this.opts.onMatchEnd?.(finished)
       }
       return
     }
@@ -156,16 +163,23 @@ export class OverlayService {
       return
     }
     const myChamp = findChampion(me, champs)
-    const myLane: Lane | null = laneOf(me) ?? (locked && locked.championKey === myChamp?.key ? locked.lane : null)
+    const sr = mode === 'SR'
+    this.builds.setMode?.(mode)
+    const myLane: Lane | null = !sr ? null : (laneOf(me) ?? (locked && locked.championKey === myChamp?.key ? locked.lane : null))
     const opponent = myLane ? (players.find((p) => p.team !== me.team && laneOf(p) === myLane) ?? null) : null
     const enemyChamp = opponent ? findChampion(opponent, champs) : null
 
     // Build do Mono selecionado: busca em segundo plano, sem travar o overlay.
     let builds = this.builds.getBuilds()
     if (myChamp && (builds?.championKey !== myChamp.key || builds.lane !== myLane)) {
-      void this.builds.load(myChamp.key, myLane).then(() => this.refresh().catch(() => undefined))
+      const want = { key: myChamp.key, lane: myLane }
+      // Só recalcula se a build que chegou é a que falta (evita laço se o modo mudar no meio).
+      void this.builds.load(want.key, want.lane).then((b) => {
+        if (b.championKey === want.key && b.lane === want.lane) void this.refresh().catch(() => undefined)
+      })
       builds = null
     }
+    if (builds) this.builds.setOpponent?.(enemyChamp?.key ?? null)
     const player = builds ? this.builds.selectedPlayer() : null
     const build = player?.build ?? null
 
@@ -204,9 +218,18 @@ export class OverlayService {
 
     const gameEnd = data.events?.Events?.find((e) => e.EventName === 'GameEnd')
     const result = gameEnd?.Result ? gameEnd.Result === 'Win' : null
+    const goldDiff = opponent ? itemGold(me, sd) - itemGold(opponent, sd) : null
+    if (!loading && !this.at10 && gameTime >= 600) {
+      this.at10 = { cs: me.scores.creepScore, deaths: me.scores.deaths, goldDiff }
+    }
     if (myChamp && !loading) {
       this.last = {
         rec: {
+          mode,
+          cs10: this.at10?.cs ?? null,
+          deaths10: this.at10?.deaths ?? null,
+          goldDiff10: this.at10?.goldDiff ?? null,
+          goldDiff,
           championKey: myChamp.key,
           lane: myLane,
           enemyKey: enemyChamp?.key ?? null,
@@ -251,9 +274,12 @@ export class OverlayService {
       lane: { me: laneSide(me, champs, sd), enemy: opponent ? laneSide(opponent, champs, sd) : null },
       cs: gameTime >= 60 ? { perMin: Math.round((me.scores.creepScore / (gameTime / 60)) * 10) / 10, target: this.opts.csTarget?.() ?? 7 } : null,
       buyAlert: buyAlert(nextId, currentGold, owned, sd),
-      teamGold: teamGold(data, me, sd),
+      teamGold: mode === 'ARENA' ? null : teamGold(data, me, sd),
       resists: enemyResists(data, me, champs, sd),
-      objectives: objectives(data, me),
+      objectives: sr ? objectives(data, me) : null,
+      upcoming: sr && !loading ? upcomingObjectives(data, me) : null,
+      mode,
+      lanePlan: sr ? (builds?.lanePlan ?? null) : null,
       alerts: this.alerts,
       profileActive: myChamp ? Boolean(this.opts.hasProfile?.(myChamp.key)) : false,
     }
@@ -278,7 +304,7 @@ const LOADING_ME = 'voce#carregando'
  * Monta uma "partida" com o que se sabe na Seleção de Campeões (campeões e
  * rotas), no mesmo formato da API ao vivo, para o overlay da tela de carregamento.
  */
-export function loadingGameData(d: DraftState | null, champs: ChampionSummary[]): LiveGameData | null {
+export function loadingGameData(d: DraftState | null, champs: ChampionSummary[], mapNumber = 11): LiveGameData | null {
   if (!d?.myChampionKey) return null
   const byKey = new Map(champs.map((c) => [c.key, c]))
   const toPlayer = (slot: DraftSlot, team: 'ORDER' | 'CHAOS', i: number): LivePlayer | null => {
@@ -306,7 +332,7 @@ export function loadingGameData(d: DraftState | null, champs: ChampionSummary[])
     activePlayer: { riotId: LOADING_ME, summonerName: LOADING_ME, level: 1, currentGold: 0, abilities: {} },
     allPlayers,
     events: { Events: [] },
-    gameData: { gameTime: 0, mapNumber: 11, gameMode: 'CLASSIC' },
+    gameData: { gameTime: 0, mapNumber, gameMode: mapNumber === 12 ? 'ARAM' : mapNumber === 30 ? 'CHERRY' : 'CLASSIC' },
   }
 }
 

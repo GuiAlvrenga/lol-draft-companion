@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DraftState, GameflowPhase, Lane, OverlayState, PoolEntry, Settings, SystemStatus } from '../shared/types'
+import { modeFromMap, type RankSnapshot } from '../shared/types'
+import { lpDelta } from '../shared/rank'
 import { APP_ICON_PNG, TRAY_ICON_PNG } from './icons'
 import { OverlayWindow } from './overlayWindow'
 import { BuildService } from './services/buildService'
@@ -151,17 +153,66 @@ function onPhase(phase: GameflowPhase | null): void {
   const prev = lastPhase
   lastPhase = phase
   log(`fase do cliente: ${prev ?? '-'} -> ${phase ?? '-'}`)
+  if (phase === 'ChampSelect' || phase === 'Lobby' || phase === 'Matchmaking' || phase === 'ReadyCheck') {
+    // O modo (Summoner's Rift, ARAM ou Arena) vem do mapa da fila.
+    void lcu.getGameMapId().then((map) => {
+      const mode = modeFromMap(map)
+      if (!mode) return
+      draft?.setMode(mode)
+      builds.setMode(mode)
+    })
+  }
+  if (phase && GAME_PHASES.has(phase) && !(prev && GAME_PHASES.has(prev))) void snapshotRank()
   if (phase && GAME_PHASES.has(phase)) {
     const draftNow = lastDraft
-    // Só no Summoner's Rift (ARAM e afins não têm rotas nem builds de Mono).
+    // Summoner's Rift, ARAM e Arena (outros modos ficam de fora).
     void lcu.getGameMapId().then((map) => {
-      if (lastPhase && GAME_PHASES.has(lastPhase) && (map === null || map === 11)) overlay.setLoading(loadingGameData(draftNow, dataDragon.getChampions()))
+      const mode = modeFromMap(map)
+      if (!mode) return
+      builds.setMode(mode)
+      if (lastPhase && GAME_PHASES.has(lastPhase)) overlay.setLoading(loadingGameData(draftNow, dataDragon.getChampions(), map ?? 11))
     })
   } else if (prev && GAME_PHASES.has(prev)) {
     overlay.setLoading(null)
     // A Seleção era desta partida; a próxima traz a dela.
     lastDraft = null
   }
+}
+
+/** Elo antes da partida ranqueada (para calcular o PDL ganho/perdido no fim). */
+let rankBefore: { queue: 'SOLO' | 'FLEX'; before: RankSnapshot & { games: number } } | null = null
+
+async function snapshotRank(): Promise<void> {
+  rankBefore = null
+  const queueId = await lcu.getQueueId().catch(() => null)
+  const queue = queueId === 420 ? 'SOLO' : queueId === 440 ? 'FLEX' : null
+  if (!queue) return
+  const ranked = await lcu.getRanked().catch(() => null)
+  const before = ranked?.[queue]
+  if (before) {
+    rankBefore = { queue, before }
+    log(`elo antes da partida: ${queue} ${before.tier} ${before.division} ${before.lp} PDL`)
+  }
+}
+
+/** Depois da partida o PDL demora um pouco para atualizar: confere a cada 10 s por até 3 min. */
+function trackLp(at: number, snap: NonNullable<typeof rankBefore>): void {
+  let tries = 0
+  const check = async () => {
+    tries++
+    const now = (await lcu.getRanked().catch(() => null))?.[snap.queue]
+    const changed = now && (now.games !== snap.before.games || now.lp !== snap.before.lp || now.tier !== snap.before.tier || now.division !== snap.before.division)
+    if (now && changed) {
+      const after: RankSnapshot = { tier: now.tier, division: now.division, lp: now.lp }
+      const before: RankSnapshot = { tier: snap.before.tier, division: snap.before.division, lp: snap.before.lp }
+      const delta = lpDelta(before, after)
+      store.updateHistory(at, { lp: { queue: snap.queue, before, after, delta } })
+      log(`PDL depois da partida: ${delta ?? '?'} (${after.tier} ${after.division} ${after.lp})`)
+      return
+    }
+    if (tries < 18) setTimeout(() => void check(), 10_000)
+  }
+  setTimeout(() => void check(), 5_000)
 }
 
 /** Log simples em %APPDATA%/LoL Draft Companion/overlay.log para diagnosticar o overlay. */
@@ -407,6 +458,7 @@ app.whenReady().then(async () => {
     (b) => send('builds:state', b),
     (key) => store.get().favorites[key] ?? null,
     () => dataDragon.getStatic(),
+    matchupStats,
   )
   draft = new DraftService(
     matchupStats,
@@ -432,6 +484,7 @@ app.whenReady().then(async () => {
       send('game:status', gameStatus())
     },
     log,
+    () => overlay.cyclePlayer(1),
   )
   overlay = new OverlayService(
     new LiveClientApi(),
@@ -458,12 +511,17 @@ app.whenReady().then(async () => {
       csTarget: () => store.settings.csTarget,
       hasProfile: (key) => Boolean(store.get().overlayProfiles[key]),
       onMatchEnd: (rec) => {
-        store.addHistory(rec)
-        send('game:ended', rec)
+        const snap = rankBefore
+        rankBefore = null
+        const full = snap ? { ...rec, lp: { queue: snap.queue, before: { tier: snap.before.tier, division: snap.before.division, lp: snap.before.lp }, after: null, delta: null } } : rec
+        store.addHistory(full)
+        send('game:ended', full)
+        if (snap) trackLp(full.at, snap)
       },
     },
   )
-  lastShortcut = store.settings.overlayShortcut
+  const shortcutSig = () => [store.settings.overlayShortcut, store.settings.overlayCycleShortcut, store.settings.overlayModeShortcut].join('|')
+  lastShortcut = shortcutSig()
   store.onChange((data) => {
     send('store:changed', data)
     draft?.refresh()
@@ -471,8 +529,8 @@ app.whenReady().then(async () => {
     overlayWindow.refreshSettings()
     void overlay.refresh()
     syncLoginItem()
-    if (store.settings.overlayShortcut !== lastShortcut) {
-      lastShortcut = store.settings.overlayShortcut
+    if (shortcutSig() !== lastShortcut) {
+      lastShortcut = shortcutSig()
       overlayWindow.updateShortcut()
     }
   })

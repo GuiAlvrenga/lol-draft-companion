@@ -7,25 +7,44 @@ import { OVERLAY_BLOCKS, STATS_TIERS, type Settings, type StatsTier, type Update
 import { SectionTitle, Toggle } from './ui'
 import { useSystemStatus } from '../lib/system'
 
+type ShortcutField = 'overlayShortcut' | 'overlayCycleShortcut' | 'overlayModeShortcut'
+
 export function SettingsPanel() {
   const { data, updateSettings, dataStatus, refreshData, lcu, championsByKey } = useApp()
-  const [recording, setRecording] = useState(false)
+  const [recording, setRecording] = useState<ShortcutField | null>(null)
   const settings = data!.settings
 
   useEffect(() => {
     if (!recording) return
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault()
-      if (e.key === 'Escape') return setRecording(false)
+      if (e.key === 'Escape') return setRecording(null)
+      // Backspace/Delete desliga os atalhos extras (o principal não pode ficar vazio).
+      if ((e.key === 'Backspace' || e.key === 'Delete') && recording !== 'overlayShortcut') {
+        void updateSettings({ [recording]: '' })
+        return setRecording(null)
+      }
       const acc = toAccelerator(e)
       if (acc) {
-        void updateSettings({ overlayShortcut: acc })
-        setRecording(false)
+        void updateSettings({ [recording]: acc })
+        setRecording(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [recording, updateSettings])
+
+  const shortcutButton = (field: ShortcutField) => (
+    <button
+      onClick={() => setRecording(field)}
+      onBlur={() => setRecording(null)}
+      className={`min-w-[92px] rounded-md border px-2.5 py-1 text-[12.5px] font-medium tabular-nums ${
+        recording === field ? 'border-gold text-gold' : 'border-border bg-surface text-text hover:border-gold/50'
+      }`}
+    >
+      {recording === field ? 'Pressione…' : settings[field] ? settings[field].replace(/\+/g, ' + ') : 'Desligado'}
+    </button>
+  )
 
   return (
     <aside className="w-[340px] shrink-0 overflow-y-auto rounded-xl border border-border bg-surface/60">
@@ -37,15 +56,13 @@ export function SettingsPanel() {
         <section>
           <SectionTitle icon={<Keyboard size={13} />}>Overlay</SectionTitle>
           <Row label="Atalho global" hint="Mostra/oculta o overlay durante a partida">
-            <button
-              onClick={() => setRecording(true)}
-              onBlur={() => setRecording(false)}
-              className={`min-w-[92px] rounded-md border px-2.5 py-1 text-[12.5px] font-medium tabular-nums ${
-                recording ? 'border-gold text-gold' : 'border-border bg-surface text-text hover:border-gold/50'
-              }`}
-            >
-              {recording ? 'Pressione…' : settings.overlayShortcut.replace(/\+/g, ' + ')}
-            </button>
+            {shortcutButton('overlayShortcut')}
+          </Row>
+          <Row label="Trocar build" hint="Passa para a próxima build no overlay (Backspace desliga)">
+            {shortcutButton('overlayCycleShortcut')}
+          </Row>
+          <Row label="Faixa / painel" hint="Alterna entre a faixa fina e o painel completo (Backspace desliga)">
+            {shortcutButton('overlayModeShortcut')}
           </Row>
           <Row label="Abrir ao iniciar a partida" hint="O atalho pode não funcionar com o jogo em foco">
             <select

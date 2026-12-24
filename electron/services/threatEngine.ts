@@ -357,6 +357,54 @@ export function objectives(data: LiveGameData, me: LivePlayer): NonNullable<Over
   return { ally, enemy }
 }
 
+/**
+ * Próximos objetivos (regras do patch 26): dragão aos 5:00 e 5 min depois de cada abate;
+ * Ancião 6 min depois da alma (4º dragão de um time) e de cada Ancião; Vastilarvas aos 8:00
+ * (somem 14:45); Arauto aos 15:00 (some 19:45); Barão aos 20:00 e 6 min depois de cada abate.
+ * Mesmo que o placar do jogo mostra; nada de tempo escondido.
+ */
+export const OBJECTIVE_RULES = {
+  dragonFirst: 300,
+  dragonRespawn: 300,
+  elderRespawn: 360,
+  grubsSpawn: 480,
+  grubsDespawn: 885,
+  heraldSpawn: 900,
+  heraldDespawn: 1185,
+  baronSpawn: 1200,
+  baronRespawn: 360,
+}
+
+export function upcomingObjectives(data: LiveGameData, me: LivePlayer): NonNullable<OverlayState['upcoming']> {
+  const R = OBJECTIVE_RULES
+  const t = data.gameData?.gameTime ?? 0
+  const events = data.events?.Events ?? []
+  const out: NonNullable<OverlayState['upcoming']> = []
+
+  const drakes = events.filter((e) => e.EventName === 'DragonKill' && e.DragonType !== 'Elder')
+  const elders = events.filter((e) => e.EventName === 'DragonKill' && e.DragonType === 'Elder')
+  const sides = objectives(data, me)
+  const soul = [sides.ally, sides.enemy].some((s) => s.dragons.filter((d) => d !== 'Elder').length >= 4)
+  if (soul) {
+    const last = elders.at(-1)?.EventTime ?? drakes.at(-1)?.EventTime ?? t
+    out.push({ id: 'elder', label: 'Dragão Ancião', spawnAt: Math.round(last + R.elderRespawn) })
+  } else {
+    const last = drakes.at(-1)?.EventTime
+    out.push({ id: 'dragon', label: 'Dragão', spawnAt: Math.round(last !== undefined ? last + R.dragonRespawn : R.dragonFirst) })
+  }
+
+  const grubsKilled = events.filter((e) => e.EventName === 'HordeKill').length
+  if (t < R.grubsDespawn && grubsKilled < 3) out.push({ id: 'grubs', label: 'Vastilarvas', spawnAt: R.grubsSpawn })
+
+  const heraldKilled = events.some((e) => e.EventName === 'HeraldKill')
+  if (t < R.heraldDespawn && !heraldKilled) out.push({ id: 'herald', label: 'Arauto', spawnAt: R.heraldSpawn })
+
+  const lastBaron = events.filter((e) => e.EventName === 'BaronKill').at(-1)?.EventTime
+  out.push({ id: 'baron', label: 'Barão', spawnAt: Math.round(lastBaron !== undefined ? lastBaron + R.baronRespawn : R.baronSpawn) })
+
+  return out.sort((a, b) => a.spawnAt - b.spawnAt)
+}
+
 /** Próxima compra possível: o item inteiro ou o componente mais caro que cabe no ouro. */
 export function buyAlert(nextId: number | null, gold: number, owned: number[], sd: StaticData): OverlayState['buyAlert'] {
   if (!nextId) return null

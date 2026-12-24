@@ -2,6 +2,7 @@ import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, Not
 import { useEffect, useRef, useState } from 'react'
 import type { CompXray, DraftSlot, DraftState, MatchupInfo, Recommendation } from '../../shared/types'
 import { BuildPanel } from '../components/BuildPanel'
+import { LanePlanCard } from '../components/LanePlanCard'
 import { Badge, ChampionIcon } from '../components/ui'
 import { grade, laneLabel, laneLong, pct, signed, verdictLabel, verdictTone } from '../lib/format'
 import { useApp } from '../store/appStore'
@@ -9,6 +10,7 @@ import { useApp } from '../store/appStore'
 export function DraftScreen() {
   const draft = useApp((s) => s.draft)
   if (!draft) return <EmptyDraft />
+  if (draft.mode && draft.mode !== 'SR') return <SimpleModeDraft draft={draft} />
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
       <TeamBar draft={draft} />
@@ -16,6 +18,41 @@ export function DraftScreen() {
         <Recommendations draft={draft} />
         <MatchupDetails draft={draft} />
       </div>
+    </div>
+  )
+}
+
+/** Plano da lane do campeão em foco contra o oponente (quando os dois estão definidos). */
+function LanePlanFor({ allyKey, enemyKey }: { allyKey: string | null; enemyKey: string | null }) {
+  const builds = useApp((s) => s.builds)
+  const plan = builds?.lanePlan
+  if (!plan || !allyKey || !enemyKey || builds.championKey !== allyKey || plan.enemyKey !== enemyKey) return null
+  return <LanePlanCard plan={plan} myKey={allyKey} />
+}
+
+/** ARAM e Arena: sem rotas nem recomendações; só os times, a build e o Raio-X. */
+function SimpleModeDraft({ draft }: { draft: DraftState }) {
+  const champs = useApp((s) => s.championsByKey)
+  const me = draft.myChampionKey ? champs[draft.myChampionKey] : undefined
+  const label = draft.mode === 'ARAM' ? 'ARAM' : 'Arena'
+  return (
+    <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
+      <TeamBar draft={draft} />
+      <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+        <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+          <h2 className="text-[19px] font-semibold">
+            {me?.name ?? 'Seu campeão'}
+            <span className="ml-2 text-[14px] font-normal text-muted">• {label}</span>
+          </h2>
+          <Badge tone="gold">Builds de {label} (Lolalytics)</Badge>
+        </header>
+        {draft.myChampionKey ? (
+          <BuildPanel enemyName={null} />
+        ) : (
+          <p className="text-[13px] text-muted">A build aparece quando você tiver um campeão.</p>
+        )}
+        <XrayCard ally={draft.xray.ally} enemy={draft.xray.enemy} />
+      </section>
     </div>
   )
 }
@@ -407,6 +444,8 @@ function MatchupDetails({ draft }: { draft: DraftState }) {
 
       <BuildPanel enemyName={enemy?.name ?? null} />
 
+      <LanePlanFor allyKey={focus?.allyKey ?? null} enemyKey={focus?.enemyKey ?? null} />
+
       <TeamMatchups matchups={draft.matchups} />
 
       <div className="grid grid-cols-2 gap-4">
@@ -527,9 +566,10 @@ function NoteCard({ allyKey, enemyKey }: { allyKey: string | null; enemyKey: str
   useEffect(() => setText(saved), [saved, key])
 
   return (
-    <div className="flex flex-col rounded-xl border border-border bg-surface/60 p-4">
-      <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-        <NotebookPen size={13} /> Nota da Matchup
+    <div className={`flex flex-col rounded-xl border p-4 ${saved ? 'border-gold/50 bg-gold/[0.05]' : 'border-border bg-surface/60'}`}>
+      <div className={`mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] ${saved ? 'text-gold' : 'text-muted'}`}>
+        <NotebookPen size={13} /> {saved ? 'Sua nota dessa matchup' : 'Nota da Matchup'}
+        {saved && <span className="ml-auto font-normal normal-case tracking-normal text-muted">você anotou antes</span>}
       </div>
       {!key ? (
         <p className="text-[12.5px] text-muted">Disponível quando o seu campeão e o oponente de rota estiverem definidos.</p>

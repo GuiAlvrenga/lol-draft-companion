@@ -262,10 +262,22 @@ describe('OverlayService', () => {
     expect(ended).not.toHaveBeenCalled()
   })
 
-  it('ignora ARAM (outro mapa)', async () => {
-    const { svc, games } = setup({ allGameData: async () => ({ ...game, gameData: { mapNumber: 12 } }) })
+  it('ignora modos sem suporte (ex.: Mata-Mata / Nexus Blitz)', async () => {
+    const { svc, games } = setup({ allGameData: async () => ({ ...game, gameData: { mapNumber: 21 } }) })
     await svc.refresh()
     expect(games).toEqual([])
+  })
+
+  it('ARAM: sem rota, sem objetivos e sem plano da lane', async () => {
+    const { svc, games, states } = setup({ allGameData: async () => ({ ...game, gameData: { mapNumber: 12, gameTime: 300 } }) })
+    await svc.refresh()
+    expect(games).toEqual([true])
+    const s = states.at(-1)!
+    expect(s.mode).toBe('ARAM')
+    expect(s.myLane).toBeNull()
+    expect(s.enemyKey).toBeNull()
+    expect(s.objectives).toBeNull()
+    expect(s.upcoming).toBeNull()
   })
 })
 
