@@ -19,6 +19,8 @@ const api: CompanionApi = {
     setSettings: (patch) => ipcRenderer.invoke('store:setSettings', patch),
     setNote: (key, text) => ipcRenderer.invoke('store:setNote', key, text),
     clearHistory: () => ipcRenderer.invoke('store:clearHistory'),
+    setChampionNote: (key, text) => ipcRenderer.invoke('store:setChampionNote', key, text),
+    setMatchStacks: (at, stacks) => ipcRenderer.invoke('store:setMatchStacks', at, stacks),
     onChange: (cb) => subscribe<StoreData>('store:changed', cb),
   },
   lcu: {
@@ -62,6 +64,10 @@ const api: CompanionApi = {
   },
   stats: {
     getPoolReference: () => ipcRenderer.invoke('stats:getPoolReference'),
+  },
+  champ: {
+    getPage: (key, lane) => ipcRenderer.invoke('champ:getPage', key, lane),
+    importFavorite: (key) => ipcRenderer.invoke('champ:importFavorite', key),
   },
   system: {
     getStatus: () => ipcRenderer.invoke('system:getStatus'),

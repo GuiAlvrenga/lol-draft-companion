@@ -21,7 +21,22 @@ export interface LcuGameDetail extends LcuGameSummary {
     teamId: number
     spell1Id?: number
     spell2Id?: number
-    stats?: { win?: boolean; kills?: number; deaths?: number; assists?: number; totalMinionsKilled?: number; neutralMinionsKilled?: number }
+    stats?: {
+      win?: boolean
+      kills?: number
+      deaths?: number
+      assists?: number
+      totalMinionsKilled?: number
+      neutralMinionsKilled?: number
+      goldEarned?: number
+      item0?: number
+      item1?: number
+      item2?: number
+      item3?: number
+      item4?: number
+      item5?: number
+      item6?: number
+    }
   }[]
 }
 
@@ -42,8 +57,13 @@ export function toMatchRecord(g: LcuGameDetail, mine: { championId: number; team
     const lanes = assignLanes(team.map((x) => ({ cellId: x.cellId, championKey: String(x.p.championId) })), dist, fixed)
     return team.map((x) => ({ p: x.p, lane: lanes.get(x.cellId) ?? null }))
   }
-  const lane = lanesOf(me.teamId, true).find((x) => x.p === me)?.lane ?? null
+  const allies = lanesOf(me.teamId, true)
+  const lane = allies.find((x) => x.p === me)?.lane ?? null
   const enemy = lane ? lanesOf(me.teamId, false).find((x) => x.lane === lane) : undefined
+  const partnerLane: Lane | null = lane === 'BOTTOM' ? 'UTILITY' : lane === 'UTILITY' ? 'BOTTOM' : null
+  const ally = partnerLane ? allies.find((x) => x.lane === partnerLane) : undefined
+  const st = me.stats
+  const items = [st.item0, st.item1, st.item2, st.item3, st.item4, st.item5].map((n) => Number(n) || 0).filter((n) => n > 0)
   return {
     at: g.gameCreation + g.gameDuration * 1000,
     gameId: g.gameId,
@@ -59,6 +79,9 @@ export function toMatchRecord(g: LcuGameDetail, mine: { championId: number; team
     durationSec: g.gameDuration,
     mode: 'SR',
     buildLabel: null,
+    items,
+    allyKey: ally ? String(ally.p.championId) : null,
+    gold: typeof st.goldEarned === 'number' ? st.goldEarned : null,
   }
 }
 

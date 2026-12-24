@@ -16,7 +16,8 @@ import { LiveClientApi } from './services/liveClientApi'
 import { LocalStore } from './services/localStore'
 import { importMatches } from './services/matchImport'
 import { loadingGameData, OverlayService } from './services/overlayService'
-import { MatchupStats } from './services/providers/matchupStats'
+import { lolalyticsSlug, MatchupStats } from './services/providers/matchupStats'
+import { buildChampionPage, mainLane } from './services/championPage'
 import { OtpBuilds } from './services/providers/otpBuilds'
 import { runningVersion, Updater } from './services/updater'
 import { FROM_TASK_ARG, HIDDEN_ARG, TASK_APP, WinSystem } from './services/winSystem'
@@ -197,6 +198,38 @@ async function snapshotRank(): Promise<void> {
   }
 }
 
+/** Página do campeão no Hub: junta o seu histórico com os dados do elo. */
+async function championPage(key: string, wanted: Lane | null) {
+  const champs = await dataDragon.getChampions()
+  const champ = champs.find((c) => c.key === key)
+  if (!champ) return null
+  const data = store.get()
+  const matches = mergeMatches(data.history, data.imported)
+  const entry = data.pool.find((e) => e.championKey === key)
+  const lane: Lane | null = wanted ?? entry?.lanes[0] ?? mainLane(matches, key)
+  const slug = lolalyticsSlug(champ.id)
+  const [overview, counters, team, sd] = await Promise.all([
+    lane ? matchupStats.overview(slug, lane).catch(() => null) : null,
+    lane ? matchupStats.counters(slug, lane, lane).catch(() => null) : null,
+    lane ? matchupStats.team(slug, lane).catch(() => null) : null,
+    dataDragon.getStatic(),
+  ])
+  return buildChampionPage({
+    championKey: key,
+    championId: champ.id,
+    lane,
+    poolLanes: entry?.lanes ?? [],
+    matches,
+    overview,
+    counters,
+    team,
+    sd,
+    csTarget: data.settings.csTarget,
+    stackOverrides: data.settings.stackTargets,
+    names: Object.fromEntries(champs.map((c) => [c.key, c.name])),
+  })
+}
+
 let importing = false
 
 /** Lê do cliente as suas partidas antigas, para o ban e o alerta já funcionarem sem esperar jogos novos. */
@@ -210,7 +243,8 @@ async function importHistory(): Promise<void> {
       list: () => lcu.getRecentGames(),
       detail: (id) => lcu.getGameDetail(id),
       dist,
-      known: new Set(imported.map((r) => r.gameId ?? 0)),
+      // Partidas lidas antes da 1.5 não têm itens nem dupla: são lidas de novo uma vez.
+      known: new Set(imported.filter((r) => Array.isArray(r.items)).map((r) => r.gameId ?? 0)),
       since: importSince,
     })
     store.addImported(recs)
@@ -362,6 +396,10 @@ function registerIpc(): void {
   })
   ipcMain.handle('overlay:toggleSwap', (_e, itemId: number) => overlay.toggleSwap(Number(itemId)))
   ipcMain.handle('store:clearHistory', () => store.clearHistory())
+  ipcMain.handle('store:setChampionNote', (_e, key: string, text: string) => store.setChampionNote(String(key), String(text ?? '')))
+  ipcMain.handle('store:setMatchStacks', (_e, at: number, stacks: number | null) => store.setMatchStacks(Number(at), stacks === null ? null : Number(stacks)))
+  ipcMain.handle('champ:importFavorite', (_e, key: string) => builds.importFavorite(String(key)))
+  ipcMain.handle('champ:getPage', (_e, key: string, lane: Lane | null) => championPage(String(key), lane ?? null))
   ipcMain.handle('system:getStatus', () => systemStatus)
   ipcMain.handle('system:enableAdmin', async () => {
     if (systemStatus.busy) return systemStatus
@@ -536,6 +574,8 @@ app.whenReady().then(async () => {
       if (s) {
         overlayWindow.setChampion(s.myChampionKey)
         overlayWindow.setDead(s.isDead)
+        const g = s.champGuide
+        overlayWindow.setGuideExtra(g?.kaisa || g?.stack ? 190 : g?.aphelios?.main ? 140 : 0)
       }
       sendOverlay(s)
     },
@@ -550,6 +590,12 @@ app.whenReady().then(async () => {
       adaptBuild: () => store.settings.overlayAdaptBuild,
       csTarget: () => store.settings.csTarget,
       hasProfile: (key) => Boolean(store.get().overlayProfiles[key]),
+      stackTargets: () => store.settings.stackTargets,
+      kaisaReq: async () => {
+        // Q: efeito 6, W: efeito 2, E: efeito 6 (rank 1) no arquivo da Kai'Sa.
+        const [q, w, e] = await Promise.all([dataDragon.spellEffect('Kaisa', 0, 6), dataDragon.spellEffect('Kaisa', 1, 2), dataDragon.spellEffect('Kaisa', 2, 6)])
+        return { Q: q, W: w, E: e }
+      },
       onMatchEnd: (rec) => {
         const snap = rankBefore
         rankBefore = null

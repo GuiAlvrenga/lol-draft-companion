@@ -15,7 +15,7 @@ import type {
   Tier,
 } from '../../shared/types'
 
-export type Screen = 'hub' | 'draft' | 'history' | 'notes'
+export type Screen = 'hub' | 'draft' | 'history' | 'notes' | 'champion'
 
 interface AppState {
   ready: boolean
@@ -34,9 +34,13 @@ interface AppState {
   inGame: boolean
   /** Última partida registrada agora há pouco (para o resumo pós-jogo). */
   lastMatch: MatchRecord | null
+  /** Página do campeão aberta (Hub). */
+  champPage: { key: string; lane: Lane | null; from: Screen } | null
 
   init(): Promise<void>
   setScreen(s: Screen): void
+  openChampion(key: string, lane?: Lane | null): void
+  closeChampion(): void
   upsertEntry(entry: PoolEntry): Promise<void>
   removeEntry(championKey: string): Promise<void>
   moveEntry(championKey: string, tier: Tier, beforeKey?: string): Promise<void>
@@ -71,6 +75,7 @@ export const useApp = create<AppState>((set, get) => ({
   staticData: null,
   inGame: false,
   lastMatch: null,
+  champPage: null,
 
   async init() {
     const [data, lcu, dataStatus, champions, draft] = await Promise.all([
@@ -128,6 +133,15 @@ export const useApp = create<AppState>((set, get) => ({
 
   setScreen(screen) {
     set({ screen })
+  },
+
+  openChampion(key, lane = null) {
+    const from = get().screen === 'champion' ? (get().champPage?.from ?? 'hub') : get().screen
+    set({ champPage: { key, lane, from }, screen: 'champion' })
+  },
+
+  closeChampion() {
+    set({ screen: get().champPage?.from ?? 'hub', champPage: null })
   },
 
   async upsertEntry(entry) {

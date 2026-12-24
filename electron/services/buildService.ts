@@ -309,6 +309,15 @@ export class BuildService {
     return this.apply(builds.championKey, player, options.itemSet ?? true)
   }
 
+  /** Importa a sua build favorita do campeão (página do campeão no Hub). */
+  async importFavorite(championKey: string): Promise<ImportResult> {
+    const fav = this.getFavorite(championKey)
+    if (!fav) return { ok: false, applied: [], message: 'Nenhuma build favorita salva para esse campeão.' }
+    if (!this.lcu.connected) return { ok: false, applied: [], message: 'O cliente do LoL não está conectado.' }
+    const player = { id: 'favorite', kind: 'Favorita', name: fav.label, build: fav.build } as unknown as OtpPlayer
+    return this.apply(championKey, player, true)
+  }
+
   private async apply(championKey: string, player: OtpPlayer, itemSet: boolean): Promise<ImportResult> {
     const build = player.build!
     const champName = this.getChampions().find((c) => c.key === championKey)?.name ?? championKey

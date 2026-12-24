@@ -28,11 +28,11 @@ export function TopBar() {
           <button
             key={t.id}
             onClick={() => setScreen(t.id)}
-            className={`relative px-3 text-[14px] font-medium transition-colors ${screen === t.id ? 'text-gold' : 'text-muted hover:text-text'}`}
+            className={`relative px-3 text-[14px] font-medium transition-colors ${(screen === 'champion' ? 'hub' : screen) === t.id ? 'text-gold' : 'text-muted hover:text-text'}`}
           >
             {t.label}
             {t.id === 'draft' && draft?.active && <span className="absolute right-1 top-3 h-1.5 w-1.5 rounded-full bg-gold" />}
-            {screen === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
+            {(screen === 'champion' ? 'hub' : screen) === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
           </button>
         ))}
       </nav>

@@ -1,6 +1,7 @@
 import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
 import { modeFromMap } from '../../shared/types'
 import { adaptBuild } from './adaptBuild'
+import { champGuide } from './champGuide'
 import type { BuildService } from './buildService'
 import { classifyMatchup } from './draftEngine'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
@@ -72,6 +73,9 @@ export class OverlayService {
       csTarget?: () => number
       hasProfile?: (championKey: string) => boolean
       onMatchEnd?: (rec: MatchRecord) => void
+      stackTargets?: () => Record<string, number[]>
+      /** Requisitos de evolução da Kai'Sa (Data Dragon). */
+      kaisaReq?: () => Promise<Partial<Record<'Q' | 'W' | 'E', number | null>>>
     } = {},
   ) {}
 
@@ -274,6 +278,12 @@ export class OverlayService {
           cs: me.scores.creepScore,
           durationSec: gameTime,
           buildLabel: player ? (player.alias ?? player.name) : null,
+          items: (me.items ?? []).map((it) => it.itemID).filter((id) => id > 0),
+          allyKey: (() => {
+            const partner = myLane === 'BOTTOM' ? 'UTILITY' : myLane === 'UTILITY' ? 'BOTTOM' : null
+            const ally = partner ? players.find((p) => p !== me && p.team === me.team && laneOf(p) === partner) : undefined
+            return ally ? (findChampion(ally, champs)?.key ?? null) : null
+          })(),
         },
         result,
       }
@@ -324,8 +334,29 @@ export class OverlayService {
       botDuo: sr ? botDuo(data, me, myLane, champs, sd) : null,
       alerts: this.alerts,
       profileActive: myChamp ? Boolean(this.opts.hasProfile?.(myChamp.key)) : false,
+      champGuide: sr
+        ? champGuide({
+            championId: myChamp?.id ?? null,
+            championKey: myChamp?.key ?? null,
+            gameTime,
+            level,
+            stats: data.activePlayer?.championStats,
+            qAbility: data.activePlayer?.abilities?.Q,
+            sd,
+            coreItems: build?.coreItems ?? [],
+            kaisaReq: myChamp?.id === 'Kaisa' ? await this.kaisaReq() : undefined,
+            stackOverrides: this.opts.stackTargets?.(),
+          })
+        : null,
     }
     this.emit(state)
+  }
+
+  private kaisaReqCache: Partial<Record<'Q' | 'W' | 'E', number | null>> | null = null
+
+  private async kaisaReq(): Promise<Partial<Record<'Q' | 'W' | 'E', number | null>>> {
+    if (!this.kaisaReqCache && this.opts.kaisaReq) this.kaisaReqCache = await this.opts.kaisaReq().catch(() => ({}))
+    return this.kaisaReqCache ?? {}
   }
 
   private async matchupWr(me: ChampionSummary, enemyKey: string, lane: Lane): Promise<number | null> {

@@ -32,6 +32,8 @@ import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { LanePlanCard } from '../components/LanePlanCard'
 import { championIcon } from '../lib/dd'
 import { laneLabel, verdictLabel } from '../lib/format'
+import { formatMinute } from '../../shared/stackTargets'
+import type { OverlayChampGuide } from '../../shared/types'
 
 /**
  * Overlay in-game (janela transparente por cima do jogo).
@@ -82,11 +84,20 @@ export function OverlayApp() {
         api.overlay.setInteractive(over)
       }
     }
+    // Saiu da janela: devolve o clique para o jogo.
+    const onLeave = () => {
+      if (interactive) {
+        interactive = false
+        api.overlay.setInteractive(false)
+      }
+    }
     window.addEventListener('mousemove', onMove)
+    document.documentElement.addEventListener('mouseleave', onLeave)
     return () => {
       offState()
       offStore()
       window.removeEventListener('mousemove', onMove)
+      document.documentElement.removeEventListener('mouseleave', onLeave)
     }
   }, [])
 
@@ -206,6 +217,7 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
           </span>
         </>
       )}
+      {blocks.champGuide && state.champGuide && <GuideStrip g={state.champGuide} sd={sd} />}
       {blocks.enemyAdc && state.enemyAdc && (
         <>
           <span className="h-8 w-px bg-border" />
@@ -335,7 +347,7 @@ function FullPanel({
 
       <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
         {/* Coluna esquerda */}
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
+        <div data-interactive className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
           {blocks.shopping && state.shopping && <Shopping list={state.shopping} gold={state.loading ? null : state.currentGold} sd={sd} />}
 
           {blocks.build && (
@@ -403,6 +415,8 @@ function FullPanel({
             </Section>
           )}
 
+          {blocks.champGuide && state.champGuide && <GuidePanel g={state.champGuide} sd={sd} />}
+
           {blocks.lane && state.lane?.enemy && (
             <LaneCompare me={state.lane.me} enemy={state.lane.enemy} champs={champs} sd={sd} cs={blocks.cs ? state.cs : null} />
           )}
@@ -434,7 +448,7 @@ function FullPanel({
         </div>
 
         {/* Coluna direita */}
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
+        <div data-interactive className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
           {blocks.botDuo && state.botDuo && <BotDuoLive duo={state.botDuo} champs={champs} sd={sd} />}
           {blocks.radar && (
             <Section icon={<Crosshair size={13} />} title={state.loading ? "Radar de Ameaças (pela comp)" : "Radar de Ameaças (ao vivo)"}>
@@ -1049,4 +1063,125 @@ function ChampImg({ champ, version, size, round }: { champ?: ChampionSummary; ve
 
 function Muted({ children }: { children: React.ReactNode }) {
   return <p className="text-[12px] text-muted">{children}</p>
+}
+
+// ---------------------------------------------------------------------------
+// Conteúdo do campeão: evolução da Kai'Sa, arma do Aphelios, meta de acúmulos
+
+function nextEvolution(k: NonNullable<OverlayChampGuide['kaisa']>) {
+  return k.order.map((sk) => k.lines.find((l) => l.skill === sk)!).find((l) => l && !l.done) ?? null
+}
+
+function GuideStrip({ g, sd }: { g: OverlayChampGuide; sd: StaticData | null }) {
+  const parts: React.ReactNode[] = []
+  if (g.kaisa) {
+    const next = nextEvolution(g.kaisa)
+    const closer = next?.closers.find((c) => c.closes)
+    parts.push(
+      next ? (
+        <span key="k" className="flex items-center gap-1.5 whitespace-nowrap text-[12px] tabular-nums" title={`${next.label}: ${next.have}${next.unit} de ${next.need}${next.unit}`}>
+          <span className="font-bold text-gold">{next.skill}</span>
+          {next.have}/{next.need}
+          {next.unit}
+          {closer && (
+            <>
+              <ItemIcon id={closer.id} sd={sd} size={22} />
+              <span className="text-positive">fecha</span>
+            </>
+          )}
+        </span>
+      ) : (
+        <span key="k" className="whitespace-nowrap text-[12px] text-positive">Evoluções completas</span>
+      ),
+    )
+  }
+  if (g.stack) {
+    parts.push(
+      <span key="s" className="flex flex-col whitespace-nowrap text-[11.5px] leading-tight tabular-nums" title="Meta para o minuto atual: compare com o número do seu buff">
+        <span>
+          Meta <b className="text-gold">~{g.stack.target}</b> {g.stack.label}
+        </span>
+        {g.stack.next && (
+          <span className="text-muted">
+            {g.stack.next.value} ~{formatMinute(g.stack.next.etaMin)}
+          </span>
+        )}
+      </span>,
+    )
+  }
+  if (g.aphelios?.main) parts.push(<span key="a" className="whitespace-nowrap text-[12px]">Na mão: <b className="text-gold">{g.aphelios.main}</b></span>)
+  if (!parts.length) return null
+  return (
+    <>
+      <span className="h-8 w-px bg-border" />
+      <div className="flex items-center gap-3">{parts}</div>
+    </>
+  )
+}
+
+function GuidePanel({ g, sd }: { g: OverlayChampGuide; sd: StaticData | null }) {
+  return (
+    <>
+      {g.kaisa && (
+        <Section icon={<Zap size={13} />} title={`Evolução • build de ${g.kaisa.style} • ${g.kaisa.order.join(' → ')}`}>
+          <div className="space-y-1.5">
+            {g.kaisa.order.map((sk) => {
+              const l = g.kaisa!.lines.find((x) => x.skill === sk)!
+              const pct = Math.min(100, (l.have / Math.max(1, l.need)) * 100)
+              return (
+                <div key={sk} className="rounded-lg border border-border bg-surface/50 px-2.5 py-1.5 text-[12px]">
+                  <div className="flex items-center gap-2">
+                    <span className="w-4 font-bold text-gold">{sk}</span>
+                    <div className="h-1.5 flex-1 rounded-full bg-surface-2">
+                      <div className={`h-full rounded-full ${l.done ? 'bg-positive' : 'bg-gold'}`} style={{ width: `${pct}%` }} />
+                    </div>
+                    <span className="w-[86px] text-right tabular-nums">
+                      {l.done ? (
+                        <span className="text-positive">evoluído</span>
+                      ) : (
+                        <>
+                          {l.have}/{l.need}
+                          {l.unit} <span className="text-muted">({l.need - l.have})</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {!l.done && l.closers.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-6 text-[11px]">
+                      {l.closers.map((c) => (
+                        <span key={c.id} className={`flex items-center gap-1 ${c.closes ? 'text-positive' : 'text-muted'}`}>
+                          <ItemIcon id={c.id} sd={sd} size={18} />+{c.gives}
+                          {l.unit} {c.closes ? 'fecha' : 'não fecha'}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </Section>
+      )}
+      {g.aphelios && (
+        <Section icon={<Swords size={13} />} title={g.aphelios.main ? `Arma na mão: ${g.aphelios.main}` : 'Armas do Aphelios'}>
+          <div className="text-[12px] leading-snug">{g.aphelios.tip}</div>
+        </Section>
+      )}
+      {g.stack && (
+        <Section icon={<Target size={13} />} title={`Meta de ${g.stack.label}`}>
+          <div className="flex items-center gap-3 text-[12px] tabular-nums">
+            <span>
+              Agora ({formatMinute(g.stack.minute)}): <b className="text-[14px] text-gold">~{g.stack.target}</b>
+            </span>
+            {g.stack.next && (
+              <span className="text-muted">
+                próximo marco <b className="text-text">{g.stack.next.value}</b> ({g.stack.next.label}) ~{formatMinute(g.stack.next.etaMin)}
+              </span>
+            )}
+          </div>
+          <div className="mt-1 text-[10.5px] text-muted">Compare com o número do seu buff: o jogo não informa os acúmulos para o app.</div>
+        </Section>
+      )}
+    </>
+  )
 }

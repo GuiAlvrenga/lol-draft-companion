@@ -10,10 +10,11 @@ import { MatchCalendar } from '../components/MatchCalendar'
 import { ChampionIcon } from '../components/ui'
 import { laneLabel } from '../lib/format'
 import { useApp } from '../store/appStore'
+import { stackDef, stackTargets, targetAt } from '../../shared/stackTargets'
 
 /** Pós-jogo e histórico: partidas registradas pelo overlay, WR por campeão e por matchup. */
 export function HistoryScreen() {
-  const { data, championsByKey, lastMatch, setScreen } = useApp()
+  const { data, championsByKey, lastMatch, setScreen, openChampion } = useApp()
   const history = data?.history ?? []
   const csTarget = data?.settings.csTarget ?? 7
   const [confirm, setConfirm] = useState(false)
@@ -63,7 +64,14 @@ export function HistoryScreen() {
           <LpChart history={history} />
           <section className="rounded-xl border border-border bg-surface/60 p-4">
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por campeão</h3>
-            <StatTable rows={byChampion} render={(key) => <Champ k={key} />} />
+            <StatTable
+              rows={byChampion}
+              render={(key) => (
+                <button type="button" title="Abrir a página do campeão" onClick={() => openChampion(key)} className="hover:text-gold">
+                  <Champ k={key} />
+                </button>
+              )}
+            />
           </section>
           <section className="rounded-xl border border-border bg-surface/60 p-4">
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por matchup</h3>
@@ -196,6 +204,8 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
 
       {analysis && <MatchAnalysisCard a={analysis} />}
 
+      {sr && <StackInput rec={rec} championId={champs[rec.championKey]?.id ?? null} />}
+
       <div className="mt-4 grid grid-cols-3 gap-2">
         {metrics.map((m) => (
           <MetricBox key={m.label} m={m} csTarget={m.label === 'CS/min' ? csTarget : null} />
@@ -243,6 +253,57 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
         </div>
       )}
     </section>
+  )
+}
+
+/** Campeões de stack: você digita quantos acúmulos tinha no fim (o jogo não informa ao app). */
+function StackInput({ rec, championId }: { rec: MatchRecord; championId: string | null }) {
+  const def = stackDef(championId)
+  const overrides = useApp((s) => s.data?.settings.stackTargets)
+  const openChampion = useApp((s) => s.openChampion)
+  const [value, setValue] = useState(rec.stacks != null ? String(rec.stacks) : '')
+  const [saved, setSaved] = useState(false)
+  if (!def) return null
+  const minutes = rec.durationSec / 60
+  const target = Math.round(targetAt(stackTargets(def, overrides), minutes))
+  const n = value.trim() === '' ? null : Number(value)
+  const save = async () => {
+    if (n !== null && (!Number.isFinite(n) || n < 0)) return
+    await window.companion.store.setMatchStacks(rec.at, n)
+    setSaved(true)
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-base/40 p-3 text-[12.5px]">
+      <span className="font-medium">
+        Quantos {def.unit} você terminou?
+        <span className="ml-1.5 font-normal text-muted">
+          meta aos {Math.round(minutes)} min: ~{target}
+        </span>
+      </span>
+      <input
+        value={value}
+        inputMode="numeric"
+        onChange={(e) => {
+          setValue(e.target.value.replace(/[^0-9]/g, ''))
+          setSaved(false)
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && void save()}
+        placeholder="ex.: 140"
+        className="w-24 rounded-md border border-border bg-base/60 px-2.5 py-1.5 tabular-nums outline-none focus:border-gold/50"
+      />
+      <button type="button" onClick={() => void save()} className="rounded-md bg-gold px-3 py-1.5 font-semibold text-base hover:brightness-110">
+        Salvar
+      </button>
+      {saved && n !== null && (
+        <span className={n >= target ? 'text-positive' : 'text-negative'}>
+          {Math.round((n / Math.max(1, target)) * 100)}% da meta.{' '}
+          <button type="button" className="text-gold underline decoration-dotted" onClick={() => openChampion(rec.championKey, rec.lane)}>
+            Ver a sua evolução
+          </button>
+        </span>
+      )}
+      <span className="w-full text-[11px] text-muted">Opcional. O jogo não informa os {def.unit} para o app; com o número, a página do campeão mostra o seu ritmo.</span>
+    </div>
   )
 }
 

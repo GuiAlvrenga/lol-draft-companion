@@ -11,12 +11,14 @@ export function ChampionCard({
   entry,
   champion,
   onEdit,
+  onOpen,
   onDragStart,
   onDrop,
 }: {
   entry: PoolEntry
   champion?: ChampionSummary
   onEdit: () => void
+  onOpen?: () => void
   onDragStart: (e: DragEvent) => void
   onDrop: (e: DragEvent) => void
 }) {
@@ -30,8 +32,9 @@ export function ChampionCard({
       onDragStart={onDragStart}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
-      onDoubleClick={onEdit}
-      className="group relative flex cursor-grab gap-3 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-gold/40 active:cursor-grabbing"
+      onClick={onOpen}
+      title="Clique para abrir a página do campeão; arraste para trocar de tier"
+      className="group relative flex cursor-pointer gap-3 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-gold/40 active:cursor-grabbing"
     >
       <ChampionIcon champion={champion} size={58} className="border-gold/40" />
       <div className="min-w-0 flex-1">
@@ -76,7 +79,10 @@ export function ChampionCard({
 
       <button
         aria-label="Editar"
-        onClick={onEdit}
+        onClick={(e) => {
+          e.stopPropagation()
+          onEdit()
+        }}
         className="absolute bottom-2 right-2 grid h-6 w-6 place-items-center rounded text-muted opacity-0 transition-opacity hover:bg-surface-2 hover:text-gold group-hover:opacity-100"
       >
         <Pencil size={13} />

@@ -133,7 +133,6 @@ export class DataDragon {
   }
 
   private staticCache: StaticData | null = null
-  private abilityCache = new Map<string, Promise<{ key: string; name: string; image: string }[]>>()
 
   /** Itens, feitiços e runas do patch atual, enxutos para a interface e os motores. */
   async getStatic(): Promise<StaticData | null> {
@@ -141,22 +140,63 @@ export class DataDragon {
     if (!version) return null
     if (this.staticCache?.version === version) return this.staticCache
     try {
-      const [items, spells, runes] = (await Promise.all([
+      const [items, spells, runes, champs] = (await Promise.all([
         this.readData(version, 'item'),
         this.readData(version, 'summoner'),
         this.readData(version, 'runesReforged'),
+        this.readData(version, 'champion').catch(() => null),
       ])) as [
-        { data: Record<string, { name: string; gold: { total: number }; image: { full: string }; tags: string[]; description: string; from?: string[]; maps?: Record<string, boolean> }> },
+        {
+          data: Record<
+            string,
+            {
+              name: string
+              gold: { total: number; purchasable?: boolean }
+              image: { full: string }
+              tags: string[]
+              description: string
+              from?: string[]
+              maps?: Record<string, boolean>
+              stats?: Record<string, number>
+            }
+          >
+        },
         { data: Record<string, { key: string; name: string; image: { full: string } }> },
         { id: number; name: string; icon: string; slots: { runes: { id: number; name: string; icon: string }[] }[] }[],
+        { data: Record<string, { key: string; stats?: Record<string, number> }> } | null,
       ]
-      const out: StaticData = { version, items: {}, spells: {}, runes: {}, abilities: {}, runeStyle: {} }
+      const out: StaticData = { version, items: {}, spells: {}, runes: {}, abilities: {}, runeStyle: {}, champStats: {} }
+      for (const c of Object.values(champs?.data ?? {})) {
+        const st = c.stats
+        if (!st) continue
+        out.champStats![c.key] = {
+          range: Number(st.attackrange) || 0,
+          ad: Number(st.attackdamage) || 0,
+          adPerLevel: Number(st.attackdamageperlevel) || 0,
+          as: Number(st.attackspeed) || 0,
+          asPerLevel: Number(st.attackspeedperlevel) || 0,
+        }
+      }
       for (const [id, it] of Object.entries(items.data)) {
         // Marca anti-cura e letalidade pela descrição (não existe tag para isso no Data Dragon).
         const tags = [...it.tags]
         if (/Feridas? Dolorosas?|Ferimentos?|Grievous/i.test(it.description)) tags.push('AntiHeal')
         if (/Letalidade|Lethality/i.test(it.description)) tags.push('Lethality')
-        out.items[id] = { name: it.name, gold: it.gold.total, image: it.image.full, tags, from: (it.from ?? []).map(Number) }
+        const st = it.stats ?? {}
+        const stats = {
+          ...(st.FlatPhysicalDamageMod ? { ad: st.FlatPhysicalDamageMod } : {}),
+          ...(st.FlatMagicDamageMod ? { ap: st.FlatMagicDamageMod } : {}),
+          ...(st.PercentAttackSpeedMod ? { as: Math.round(st.PercentAttackSpeedMod * 100) } : {}),
+        }
+        out.items[id] = {
+          name: it.name,
+          gold: it.gold.total,
+          image: it.image.full,
+          tags,
+          from: (it.from ?? []).map(Number),
+          stats,
+          sr: it.gold.purchasable !== false && it.maps?.['11'] !== false,
+        }
       }
       for (const sp of Object.values(spells.data)) out.spells[sp.key] = { name: sp.name, image: sp.image.full }
       for (const style of Array.isArray(runes) ? runes : []) {
@@ -174,31 +214,46 @@ export class DataDragon {
     }
   }
 
-  /** Habilidades (Q, W, E, R) de um campeão, baixadas sob demanda e guardadas no cache do patch. */
-  abilities(championId: string): Promise<{ key: string; name: string; image: string }[]> {
+  private champFiles = new Map<string, Promise<ChampionFile | null>>()
+
+  /** Arquivo completo de um campeão (baixado sob demanda e guardado no cache do patch). */
+  private championFile(championId: string): Promise<ChampionFile | null> {
     const version = this.status.version
-    if (!version || !/^[A-Za-z0-9]+$/.test(championId)) return Promise.resolve([])
+    if (!version || !/^[A-Za-z0-9]+$/.test(championId)) return Promise.resolve(null)
     const cacheKey = `${version}/${championId}`
-    let p = this.abilityCache.get(cacheKey)
+    let p = this.champFiles.get(cacheKey)
     if (!p) {
       p = (async () => {
         const file = join(this.root, version, 'champion', `${championId}.json`)
-        let json: { data: Record<string, { spells: { name: string; image: { full: string } }[] }> }
+        let json: ChampionFile
         try {
           json = JSON.parse(await readFile(file, 'utf8'))
         } catch {
-          json = (await this.fetchJson(`${BASE}/cdn/${version}/data/${LANGUAGE}/champion/${championId}.json`)) as typeof json
+          json = (await this.fetchJson(`${BASE}/cdn/${version}/data/${LANGUAGE}/champion/${championId}.json`)) as ChampionFile
           await this.writeJson(file, json)
         }
-        const spells = json.data[championId]?.spells ?? []
-        return spells.slice(0, 4).map((sp, i) => ({ key: 'QWER'[i], name: sp.name, image: sp.image.full }))
+        return json
       })().catch(() => {
-        this.abilityCache.delete(cacheKey)
-        return []
+        this.champFiles.delete(cacheKey)
+        return null
       })
-      this.abilityCache.set(cacheKey, p)
+      this.champFiles.set(cacheKey, p)
     }
     return p
+  }
+
+  /** Habilidades (Q, W, E, R) de um campeão, baixadas sob demanda e guardadas no cache do patch. */
+  async abilities(championId: string): Promise<{ key: string; name: string; image: string }[]> {
+    const json = await this.championFile(championId)
+    const spells = json?.data[championId]?.spells ?? []
+    return spells.slice(0, 4).map((sp, i) => ({ key: 'QWER'[i], name: sp.name, image: sp.image.full }))
+  }
+
+  /** Valor de um efeito de habilidade no rank 1 (ex.: requisitos de evolução da Kai'Sa). */
+  async spellEffect(championId: string, spell: number, effect: number): Promise<number | null> {
+    const json = await this.championFile(championId)
+    const v = json?.data[championId]?.spells?.[spell]?.effect?.[effect]?.[0]
+    return typeof v === 'number' && Number.isFinite(v) ? v : null
   }
 
   /** Lê um arquivo de dados do patch atual (usado pelos motores das próximas fases). */
@@ -282,6 +337,10 @@ function mimeFor(file: string): string {
   if (file.endsWith('.jpg') || file.endsWith('.jpeg')) return 'image/jpeg'
   if (file.endsWith('.webp')) return 'image/webp'
   return 'image/png'
+}
+
+interface ChampionFile {
+  data: Record<string, { spells: { name: string; image: { full: string }; effect?: (number[] | null)[] }[] }>
 }
 
 async function dirSize(dir: string): Promise<number> {

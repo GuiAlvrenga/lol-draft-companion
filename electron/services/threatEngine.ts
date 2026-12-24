@@ -32,7 +32,8 @@ export interface LiveGameData {
     summonerName?: string
     level?: number
     currentGold?: number
-    abilities?: Record<string, { abilityLevel?: number }>
+    abilities?: Record<string, { abilityLevel?: number; id?: string; displayName?: string; rawDisplayName?: string }>
+    championStats?: { attackDamage?: number; abilityPower?: number; attackSpeed?: number }
   }
   allPlayers?: LivePlayer[]
   events?: { Events?: LiveEvent[] }

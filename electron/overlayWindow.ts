@@ -130,6 +130,15 @@ export class OverlayWindow {
     return { x: area.x + 12, y: area.y + 12 }
   }
 
+  private guideExtra = 0
+
+  /** Espaço extra na faixa para a evolução da Kai'Sa / meta de acúmulos (só nesses campeões). */
+  setGuideExtra(px: number): void {
+    if (px === this.guideExtra) return
+    this.guideExtra = px
+    if (this.win && this.visible() && !this.dragging) this.apply()
+  }
+
   private apply(): void {
     this.keepOnTop(false)
     if (!this.visible()) {
@@ -141,7 +150,7 @@ export class OverlayWindow {
     const scale = this.getSettings().overlayScale
     // A faixa ganha espaço para o cantinho do ADC inimigo e para o saldo da dupla de bot.
     const blocks = this.getSettings().overlayBlocks
-    const extra = (blocks?.enemyAdc === false ? 0 : 170) + (blocks?.botDuo === false ? 0 : 64)
+    const extra = (blocks?.enemyAdc === false ? 0 : 170) + (blocks?.botDuo === false ? 0 : 64) + (blocks?.champGuide === false ? 0 : this.guideExtra)
     const base = mode === 'full' ? FULL : { ...COMPACT, width: COMPACT.width + extra }
     const size = { width: Math.round(base.width * scale), height: Math.round(base.height * scale) }
     const pos = this.positionFor(mode)

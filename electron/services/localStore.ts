@@ -105,10 +105,33 @@ export class LocalStore {
 
   /** Partidas antigas lidas do cliente do LoL. */
   addImported(recs: MatchRecord[]): void {
-    const known = new Set(this.data.imported.map((r) => r.gameId))
-    const fresh = recs.filter((r) => !known.has(r.gameId) && r.at >= this.data.importSince)
+    const fresh = recs.filter((r) => r.at >= this.data.importSince)
     if (!fresh.length) return
-    this.data = { ...this.data, imported: [...fresh, ...this.data.imported].sort((a, b) => b.at - a.at).slice(0, 300) }
+    // Uma partida lida de novo (agora com itens e dupla) substitui a antiga, mantendo os acúmulos digitados.
+    const old = new Map(this.data.imported.map((r) => [r.gameId, r]))
+    const merged = fresh.map((r) => {
+      const prev = old.get(r.gameId)
+      return prev?.stacks != null && r.stacks == null ? { ...r, stacks: prev.stacks } : r
+    })
+    const ids = new Set(merged.map((r) => r.gameId))
+    const kept = this.data.imported.filter((r) => !ids.has(r.gameId))
+    this.data = { ...this.data, imported: [...merged, ...kept].sort((a, b) => b.at - a.at).slice(0, 300) }
+    this.save()
+  }
+
+  setChampionNote(championKey: string, text: string): void {
+    const notes = { ...this.data.championNotes }
+    if (text.trim()) notes[championKey] = text.slice(0, 4000)
+    else delete notes[championKey]
+    this.data = { ...this.data, championNotes: notes }
+    this.save()
+  }
+
+  /** Acúmulos no fim de uma partida (vale para as registradas pelo app e as lidas do cliente). */
+  setMatchStacks(at: number, stacks: number | null): void {
+    const v = stacks === null || !Number.isFinite(stacks) || stacks < 0 ? null : Math.round(stacks)
+    const fix = (list: MatchRecord[]) => list.map((h) => (h.at === at ? { ...h, stacks: v } : h))
+    this.data = { ...this.data, history: fix(this.data.history), imported: fix(this.data.imported) }
     this.save()
   }
 
@@ -162,6 +185,7 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     closeToTray: s.closeToTray !== false,
     adminPromptDismissed: Boolean(s.adminPromptDismissed),
     csTarget: clamp(Number(s.csTarget) || DEFAULT_SETTINGS.csTarget, 3, 12),
+    stackTargets: normalizeStackTargets(s.stackTargets),
   }
 
   const seen = new Set<string>()
@@ -195,7 +219,34 @@ export function normalize(raw: Partial<StoreData>): StoreData {
   const styles: StoreData['styles'] = {}
   for (const [k, v] of Object.entries(raw.styles ?? {})) if (STYLE_IDS.includes(v)) styles[k] = v
 
-  return { version: 1, pool, settings, matchupNotes, favorites, overlayProfiles, history: matches(raw.history), imported: matches(raw.imported), importSince: Number(raw.importSince) || 0, styles }
+  const championNotes: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw.championNotes ?? {})) if (typeof v === 'string' && v.trim()) championNotes[k] = v
+
+  return {
+    version: 1,
+    pool,
+    settings,
+    matchupNotes,
+    favorites,
+    overlayProfiles,
+    history: matches(raw.history),
+    imported: matches(raw.imported),
+    importSince: Number(raw.importSince) || 0,
+    styles,
+    championNotes,
+  }
+}
+
+/** Metas de acúmulo: 4 números (10, 15, 20 e 30 min) por campeão. */
+function normalizeStackTargets(raw: unknown): Record<string, number[]> {
+  const out: Record<string, number[]> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^[A-Za-z0-9]+$/.test(k) || !Array.isArray(v) || v.length !== 4) continue
+    const nums = v.map((n) => Math.max(0, Math.round(Number(n))))
+    if (nums.every((n) => Number.isFinite(n))) out[k] = nums
+  }
+  return out
 }
 
 function normalizeBlocks(raw: unknown): OverlayBlocks {

@@ -15,6 +15,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
   const flashKey = useApp((s) => s.data?.settings.flashKey ?? 'D')
   const champs = useApp((s) => s.championsByKey)
   const connected = useApp((s) => s.lcu?.connected ?? false)
+  const openChampion = useApp((s) => s.openChampion)
   const [importing, setImporting] = useState(false)
   const [result, setResult] = useState<ImportResult | null>(null)
   const [showAll, setShowAll] = useState(false)
@@ -41,6 +42,15 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
         <h3 className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
           <Trophy size={13} /> Builds de {champ?.name ?? '…'}
           {builds.loading && <Loader2 size={13} className="animate-spin" />}
+          {champ && (
+            <button
+              type="button"
+              onClick={() => openChampion(champ.key, builds.lane ?? null)}
+              className="normal-case tracking-normal text-muted underline decoration-dotted underline-offset-2 hover:text-gold"
+            >
+              ver página do campeão
+            </button>
+          )}
           {builds.players.length > 4 && (
             <button type="button" onClick={() => setShowAll((v) => !v)} className="ml-auto flex items-center gap-1 normal-case tracking-normal text-gold hover:brightness-125">
               {showAll ? <ChevronUp size={13} /> : <ChevronDown size={13} />}

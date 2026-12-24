@@ -97,6 +97,8 @@ export interface Settings {
   overlayPositions: Partial<Record<'full' | 'compact', { x: number; y: number }>>
   /** Meta de CS por minuto. */
   csTarget: number
+  /** Suas metas de acúmulo por campeão (id do Data Dragon): [10, 15, 20, 30 min]. */
+  stackTargets: Record<string, number[]>
   /** Tecla do Flash: o app sempre coloca o Flash nela ao importar. */
   flashKey: 'D' | 'F'
   /** Abre escondido junto com o Windows e espera o LoL. */
@@ -127,6 +129,7 @@ export type OverlayBlockId =
   | 'timers'
   | 'enemyAdc'
   | 'botDuo'
+  | 'champGuide'
 
 export type OverlayBlocks = Record<OverlayBlockId, boolean>
 
@@ -148,6 +151,7 @@ export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
   { id: 'timers', label: 'Próximo objetivo (dragão, barão…)' },
   { id: 'enemyAdc', label: 'Ouro e KDA do ADC inimigo' },
   { id: 'botDuo', label: 'Bot 2v2 (quando você é ADC ou suporte)' },
+  { id: 'champGuide', label: "Evolução da Kai'Sa, arma do Aphelios e meta de acúmulos" },
 ]
 
 export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
@@ -168,6 +172,7 @@ export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
   timers: true,
   enemyAdc: true,
   botDuo: true,
+  champGuide: true,
 }
 
 export type StatsTier = 'platinum_plus' | 'emerald_plus' | 'diamond_plus' | 'master_plus'
@@ -202,6 +207,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayBlocks: DEFAULT_OVERLAY_BLOCKS,
   overlayPositions: {},
   csTarget: 7,
+  stackTargets: {},
   flashKey: 'D',
   startWithWindows: true,
   showOnLolOpen: true,
@@ -227,6 +233,8 @@ export interface StoreData {
   importSince: number
   /** Estilo de build lembrado por campeão. */
   styles: Record<string, BuildStyleId>
+  /** Notas gerais por campeão (chave do campeão). */
+  championNotes: Record<string, string>
 }
 
 export interface FavoriteBuild {
@@ -268,6 +276,14 @@ export interface MatchRecord {
   lp?: LpChange | null
   /** Nome da build que você estava seguindo. */
   buildLabel: string | null
+  /** Itens no fim da partida (ids). */
+  items?: number[]
+  /** Parceiro de bot: o suporte quando você é ADC, o ADC quando você é suporte. */
+  allyKey?: string | null
+  /** Ouro ganho na partida. */
+  gold?: number | null
+  /** Acúmulos no fim da partida, digitados por você (campeões de stack). */
+  stacks?: number | null
 }
 
 /** O seu desempenho contra um campeão na rota. */
@@ -619,13 +635,30 @@ export interface ImportResult {
 /** Dados estáticos do patch que a interface precisa para nomes e ícones. */
 export interface StaticData {
   version: string
-  items: Record<string, { name: string; gold: number; image: string; tags: string[]; from?: number[] }>
+  items: Record<string, { name: string; gold: number; image: string; tags: string[]; from?: number[]; stats?: ItemStats; sr?: boolean }>
   spells: Record<string, { name: string; image: string }>
   runes: Record<string, { name: string; icon: string }>
   /** Árvore (estilo) de cada runa: id da runa -> id do estilo (8000, 8100…). */
   runeStyle?: Record<string, number>
   /** Habilidades por campeão (Q, W, E, R): nome e imagem. */
   abilities: Record<string, { key: string; name: string; image: string }[]>
+  /** Atributos base por campeão (chave): alcance, dano e velocidade de ataque. */
+  champStats?: Record<string, ChampBaseStats>
+}
+
+/** Atributos que um item dá (Vel. de Ataque em %). */
+export interface ItemStats {
+  ad?: number
+  ap?: number
+  as?: number
+}
+
+export interface ChampBaseStats {
+  range: number
+  ad: number
+  adPerLevel: number
+  as: number
+  asPerLevel: number
 }
 
 // ---------------------------------------------------------------------------
@@ -737,6 +770,8 @@ export interface OverlayState {
   enemyAdc?: LaneSide | null
   /** Bot 2v2 ao vivo (quando você é ADC ou suporte). */
   botDuo?: { ally: DuoSide; enemy: DuoSide } | null
+  /** Conteúdo do campeão: evolução da Kai'Sa, arma do Aphelios, meta de acúmulos. */
+  champGuide?: OverlayChampGuide | null
   alerts: { id: string; text: string; at: number }[]
   /** Blocos e posição deste campeão vêm de um perfil salvo. */
   profileActive: boolean
@@ -811,6 +846,9 @@ export interface CompanionApi {
     setSettings(patch: Partial<Settings>): Promise<Settings>
     setNote(key: string, text: string): Promise<void>
     clearHistory(): Promise<void>
+    setChampionNote(championKey: string, text: string): Promise<void>
+    /** Acúmulos no fim de uma partida (campeões de stack). null apaga. */
+    setMatchStacks(at: number, stacks: number | null): Promise<void>
     onChange(cb: (data: StoreData) => void): () => void
   }
   lcu: {
@@ -867,6 +905,12 @@ export interface CompanionApi {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */
     getPoolReference(): Promise<Record<string, { lane: Lane; wr: number; games: number }>>
   }
+  champ: {
+    /** Página do campeão no Hub (seus números + elo). */
+    getPage(championKey: string, lane: Lane | null): Promise<ChampionPage | null>
+    /** Importa a build favorita (runas, feitiços e Item Set). */
+    importFavorite(championKey: string): Promise<ImportResult>
+  }
   system: {
     getStatus(): Promise<SystemStatus>
     onStatus(cb: (s: SystemStatus) => void): () => void
@@ -898,4 +942,89 @@ export function orderSpells(spells: [number, number], flashKey: 'D' | 'F'): [num
   if (a === FLASH_ID && flashKey === 'F') return [b, a]
   if (b === FLASH_ID && flashKey === 'D') return [b, a]
   return [a, b]
+}
+
+// ---------------------------------------------------------------------------
+// Conteúdo por campeão (overlay) e página do campeão (Hub)
+
+export type EvolutionSkill = 'Q' | 'W' | 'E'
+
+export interface EvolutionLine {
+  skill: EvolutionSkill
+  /** "AD adicional", "Poder de Habilidade", "Vel. de Ataque adicional". */
+  label: string
+  have: number
+  need: number
+  /** "%" para velocidade de ataque. */
+  unit: string
+  done: boolean
+  /** Itens que você pode comprar para chegar lá (mais barato primeiro). */
+  closers: { id: number; gives: number; closes: boolean }[]
+}
+
+export interface OverlayChampGuide {
+  kaisa?: { lines: EvolutionLine[]; order: EvolutionSkill[]; style: 'AD' | 'AP' } | null
+  aphelios?: { main: string | null; next: string | null; tip: string } | null
+  stack?: StackNow | null
+}
+
+export interface StackNow {
+  championId: string
+  label: string
+  /** Meta para o minuto atual. */
+  target: number
+  minute: number
+  next: { value: number; label: string; etaMin: number | null } | null
+}
+
+export interface PageMatchupRow {
+  championKey: string
+  /** Win rate no elo (normalizado: 50% = equilibrado). */
+  wr: number | null
+  n: number
+  myGames: number
+  myWins: number
+}
+
+export interface PageInsight {
+  tone: 'good' | 'bad'
+  text: string
+}
+
+export interface ChampionPage {
+  championKey: string
+  lane: Lane | null
+  lanes: Lane[]
+  fewGames: boolean
+  mine: {
+    games: number
+    wins: number
+    wr: number | null
+    kda: number | null
+    csPerMin: number | null
+    deaths10: number | null
+    cs10: number | null
+    goldDiff10: number | null
+    deaths: number | null
+  }
+  elo: { wr: number | null; kda: number | null; csPerMin: number | null; deaths: number | null; games: number } | null
+  /** Partidas mais antigas primeiro. */
+  evolution: { at: number; win: boolean; wrRolling: number; csPerMin: number | null }[]
+  durations: { label: string; games: number; wins: number; eloWr: number | null }[]
+  durationTip: string | null
+  weaknesses: PageInsight[]
+  strengths: PageInsight[]
+  builds: { label: string; items: number[]; games: number; wins: number; wr: number | null; source: 'mine' | 'elo' }[]
+  counters: PageMatchupRow[]
+  strongAgainst: PageMatchupRow[]
+  synergy: { lane: Lane; rows: PageMatchupRow[] } | null
+  bans: PageMatchupRow[]
+  /** Força por duração da partida no elo e itens que mais ganham em cada posição. */
+  spikes: { durations: { label: string; wr: number | null }[]; slots: { slot: number; id: number; wr: number; pr: number }[] } | null
+  /** Componentes da build core do mais caro ao mais barato, para planejar a volta à base. */
+  shopping: { gold: number; itemId: number; forItem: number | null }[]
+  /** ADC: alcance e dica contra os ADCs mais comuns. */
+  enemyAdcs: { championKey: string; wr: number | null; n: number; range: number | null; rangeDiff: number | null; tip: string; myGames: number; myWins: number }[]
+  myRange: number | null
+  stackHistory: { at: number; minutes: number; stacks: number; target: number | null }[]
 }

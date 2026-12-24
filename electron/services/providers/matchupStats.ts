@@ -84,6 +84,18 @@ export interface LolaMatchup extends LolaBuildPage {
   time: Record<string, { games: number; wins: number }>
 }
 
+/** Página geral do campeão na rota: médias do elo, duração e itens por posição. */
+export interface LolaOverview extends LolaMatchup {
+  avgWr: number
+  /** Médias por partida no elo: kills, deaths, assists, minions, jungleCS, gold… */
+  stats: Record<string, number>
+  /** Itens mais jogados em cada posição (1º, 2º, 3º item…). */
+  slots: { slot: number; id: number; wr: number; pr: number; n: number }[]
+  /** Core mais jogado e o de maior WR. */
+  core: { set: number[]; wr: number; n: number } | null
+  winCore: { set: number[]; wr: number; n: number } | null
+}
+
 /** Arena: conjuntos de 4 itens mais usados (jogos e 1º lugares). */
 export interface ArenaSets {
   sets: { items: number[]; games: number; wins: number }[]
@@ -110,7 +122,42 @@ class NoDataError extends Error {}
 interface BuildFullRaw {
   header?: { wr?: number; n?: number }
   summary?: { pick?: LolaSummary; win?: LolaSummary }
-  sidebar?: { time?: { time?: Record<string, number>; timeWin?: Record<string, number> } }
+  sidebar?: {
+    time?: { time?: Record<string, number>; timeWin?: Record<string, number> }
+    stats?: { stats?: [string, number, number, ...unknown[]][] }
+  }
+  avgWr?: number
+  [slot: `item${number}`]: unknown
+}
+
+function timeOf(r: BuildFullRaw): LolaMatchup['time'] {
+  const t = r.sidebar?.time
+  const time: LolaMatchup['time'] = {}
+  for (const [k, games] of Object.entries(t?.time ?? {})) time[k] = { games: Number(games) || 0, wins: Number(t?.timeWin?.[k]) || 0 }
+  return time
+}
+
+function coreOf(sum: unknown): LolaOverview['core'] {
+  const c = (sum as { items?: { core?: { set?: unknown; wr?: unknown; n?: unknown } } } | null)?.items?.core
+  if (!c || !Array.isArray(c.set)) return null
+  return { set: c.set.map(Number).filter((n) => n > 0), wr: Number(c.wr) || 0, n: Number(c.n) || 0 }
+}
+
+export function parseOverview(r: BuildFullRaw): LolaOverview {
+  const page = parseBuildPage(r)
+  const stats: Record<string, number> = {}
+  for (const row of r.sidebar?.stats?.stats ?? []) if (Array.isArray(row) && typeof row[0] === 'string') stats[row[0]] = Number(row[2]) || 0
+  const slots: LolaOverview['slots'] = []
+  for (let slot = 1; slot <= 5; slot++) {
+    const rows = r[`item${slot}`]
+    if (!Array.isArray(rows)) continue
+    for (const row of rows.slice(0, 3)) {
+      if (!Array.isArray(row)) continue
+      const [id, wr, pr, n] = row.map(Number)
+      if (id > 0) slots.push({ slot, id, wr, pr, n })
+    }
+  }
+  return { ...page, time: timeOf(r), avgWr: Number(r.avgWr) || 50, stats, slots, core: coreOf(r.summary?.pick), winCore: coreOf(r.summary?.win) }
 }
 
 function parseBuildPage(r: BuildFullRaw): LolaBuildPage {
@@ -184,12 +231,14 @@ export class MatchupStats {
     const l = LOLALYTICS_LANE[lane]
     return this.cached(`vs_${slug}_${l}_${vsSlug}`, { __host: BASE_VS, ep: 'build-full', c: slug, lane: l, vs: vsSlug, vslane: l }, (raw) => {
       const r = raw as BuildFullRaw
-      const page = parseBuildPage(r)
-      const t = r.sidebar?.time
-      const time: LolaMatchup['time'] = {}
-      for (const [k, games] of Object.entries(t?.time ?? {})) time[k] = { games: Number(games) || 0, wins: Number(t?.timeWin?.[k]) || 0 }
-      return { ...page, time }
+      return { ...parseBuildPage(r), time: timeOf(r) }
     })
+  }
+
+  /** Página geral de `slug` na `lane` (sem oponente). */
+  overview(slug: string, lane: Lane): Promise<LolaOverview | null> {
+    const l = LOLALYTICS_LANE[lane]
+    return this.cached(`overview_${slug}_${l}`, { ep: 'build-full', c: slug, lane: l }, (raw) => parseOverview(raw as BuildFullRaw))
   }
 
   /** Build de ARAM (sem rota; todos os elos). */

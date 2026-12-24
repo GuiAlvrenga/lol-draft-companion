@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { formatBytes, timeAgo } from '../lib/dd'
 import { toAccelerator } from '../lib/accelerator'
 import { useApp } from '../store/appStore'
+import { STACK_DEFS, STACK_MINUTES, stackTargets } from '../../shared/stackTargets'
 import { OVERLAY_BLOCKS, STATS_TIERS, type Settings, type StatsTier, type UpdateStatus } from '../../shared/types'
 import { SectionTitle, Toggle } from './ui'
 import { useSystemStatus } from '../lib/system'
@@ -131,6 +132,7 @@ export function SettingsPanel() {
               className="w-[64px] rounded-md border border-border bg-surface px-2 py-1 text-right text-[12.5px] tabular-nums outline-none focus:border-gold/50"
             />
           </Row>
+          <StackTargetsEditor settings={settings} update={updateSettings} />
           <button
             type="button"
             onClick={() => void updateSettings({ overlayPositions: {} })}
@@ -401,5 +403,66 @@ function WindowsSection({ settings, update }: { settings: Settings; update: (p: 
         <Toggle label="O X só esconde o app" checked={settings.closeToTray} onChange={(v) => void update({ closeToTray: v })} />
       </Row>
     </section>
+  )
+}
+
+/** Metas de acúmulo por campeão (10/15/20/30 min): você ajusta as que quiser. */
+function StackTargetsEditor({ settings, update }: { settings: Settings; update: (p: Partial<Settings>) => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const [id, setId] = useState(STACK_DEFS[0].id)
+  const def = STACK_DEFS.find((d) => d.id === id)!
+  const values = stackTargets(def, settings.stackTargets)
+  const custom = Boolean(settings.stackTargets[id])
+  const set = (i: number, v: number) => {
+    const next = [...values]
+    next[i] = Math.max(0, Math.round(v) || 0)
+    void update({ stackTargets: { ...settings.stackTargets, [id]: next } })
+  }
+  const reset = () => {
+    const rest = { ...settings.stackTargets }
+    delete rest[id]
+    void update({ stackTargets: rest })
+  }
+  return (
+    <div className="mt-1 rounded-md border border-border/70 px-2.5 py-2">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center text-[12.5px]">
+        Metas de acúmulo (Smolder, Senna, Nasus…)
+        <span className="ml-auto text-muted">{open ? '−' : '+'}</span>
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <select
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            className="w-full rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] outline-none focus:border-gold/50"
+          >
+            {STACK_DEFS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} ({d.unit}){settings.stackTargets[d.id] ? ' • ajustado' : ''}
+              </option>
+            ))}
+          </select>
+          <div className="grid grid-cols-4 gap-1.5">
+            {STACK_MINUTES.map((m, i) => (
+              <label key={m} className="text-center text-[11px] text-muted">
+                {m} min
+                <input
+                  type="number"
+                  min={0}
+                  value={values[i]}
+                  onChange={(e) => set(i, Number(e.target.value))}
+                  className="mt-0.5 w-full rounded-md border border-border bg-surface px-1.5 py-1 text-center text-[12.5px] tabular-nums text-text outline-none focus:border-gold/50"
+                />
+              </label>
+            ))}
+          </div>
+          {custom && (
+            <button type="button" onClick={reset} className="text-[11.5px] text-gold hover:brightness-125">
+              Voltar ao padrão ({def.defaults.join(' / ')})
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

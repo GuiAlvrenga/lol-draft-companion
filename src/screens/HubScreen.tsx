@@ -10,7 +10,7 @@ import { useApp } from '../store/appStore'
 const DRAG_TYPE = 'application/x-pool-champion'
 
 export function HubScreen() {
-  const { data, championsByKey, moveEntry, dataStatus } = useApp()
+  const { data, championsByKey, moveEntry, dataStatus, openChampion } = useApp()
   const [lane, setLane] = useState<Lane | null>(null)
   const [editing, setEditing] = useState<PoolEntry | 'new' | null>(null)
   const [dropTier, setDropTier] = useState<Tier | null>(null)
@@ -32,7 +32,7 @@ export function HubScreen() {
         <div className="mb-4 rounded-xl border border-border bg-surface/60 px-5 py-4">
           <div className="mb-3 flex items-baseline gap-3">
             <h1 className="text-[17px] font-semibold tracking-wide">SUA CHAMPION POOL</h1>
-            <span className="text-[12px] text-muted">{pool.length} campeões · arraste os cards para trocar de tier</span>
+            <span className="text-[12px] text-muted">{pool.length} campeões · clique para ver a página do campeão · arraste para trocar de tier</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {LANES.map((l) => (
@@ -97,6 +97,7 @@ export function HubScreen() {
                           entry={entry}
                           champion={championsByKey[entry.championKey]}
                           onEdit={() => setEditing(entry)}
+                          onOpen={() => openChampion(entry.championKey, lane && entry.lanes.includes(lane) ? lane : null)}
                           onDragStart={(e) => {
                             e.dataTransfer.setData(DRAG_TYPE, entry.championKey)
                             e.dataTransfer.effectAllowed = 'move'
