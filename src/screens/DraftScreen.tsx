@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CompXray, DraftSlot, DraftState, MatchupInfo, Recommendation } from '../../shared/types'
 import { BuildPanel } from '../components/BuildPanel'
 import { LanePlanCard } from '../components/LanePlanCard'
+import { OpponentRecord } from '../components/OpponentRecord'
 import { Badge, ChampionIcon } from '../components/ui'
 import { grade, laneLabel, laneLong, pct, signed, verdictLabel, verdictTone } from '../lib/format'
 import { useApp } from '../store/appStore'
@@ -345,9 +346,20 @@ function Recommendations({ draft }: { draft: DraftState }) {
               <Ban size={10} /> {ban.reason}
             </span>
           </div>
+          {ban.personal && ban.personal.wins + ban.personal.losses > 0 && (
+            <div className="shrink-0 text-right leading-tight" title="Os seus resultados contra ele">
+              <div className="text-[12.5px] font-semibold tabular-nums">
+                {ban.personal.wins}V <span className="text-negative">{ban.personal.losses}D</span>
+              </div>
+              <div className="text-[10px] text-muted">você contra</div>
+            </div>
+          )}
           <div className="flex gap-1">
             {draft.bans.slice(1).map((b) => (
-              <span key={b.championKey} title={`${champs[b.championKey]?.name}: ${b.reason}`}>
+              <span
+                key={b.championKey}
+                title={`${champs[b.championKey]?.name}: ${b.reason}${b.personal ? ` • você contra: ${b.personal.wins}V ${b.personal.losses}D` : ''}`}
+              >
                 <ChampionIcon champion={champs[b.championKey]} size={24} className="opacity-70" />
               </span>
             ))}
@@ -441,6 +453,8 @@ function MatchupDetails({ draft }: { draft: DraftState }) {
         {focus && focus.games > 0 && <span className="text-[11.5px] text-muted">{focus.games.toLocaleString('pt-BR')} jogos</span>}
         {draft.loadingStats && <Loader2 size={14} className="animate-spin text-muted" />}
       </header>
+
+      {draft.opponentRecord && <OpponentRecord record={draft.opponentRecord} note={ally ? `${ally.key}:${draft.opponentRecord.enemyKey}` : null} />}
 
       <BuildPanel enemyName={enemy?.name ?? null} />
 

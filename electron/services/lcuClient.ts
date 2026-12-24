@@ -4,6 +4,7 @@ import https from 'node:https'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import type { GameflowPhase, LcuStatus, PersonalStats, RankSnapshot, RunePage } from '../../shared/types'
+import { SR_QUEUES, type LcuGameDetail, type LcuGameSummary } from './matchImport'
 
 /**
  * Cliente da LCU API (League Client Update).
@@ -31,7 +32,6 @@ function aggregate(items: number[]): [number, number][] {
   for (const i of items) m.set(i, (m.get(i) ?? 0) + 1)
   return [...m.entries()]
 }
-const SR_QUEUES = new Set([400, 420, 430, 440, 490]) // Normal, Solo/Duo, Às cegas, Flex, Rápida
 
 /** Lockfile: "LeagueClient:<pid>:<porta>:<senha>:<protocolo>" */
 export function parseLockfile(content: string): LcuCredentials | null {
@@ -381,6 +381,25 @@ export class LcuClient {
       if (games.length < 20) break
     }
     return stats
+  }
+
+  /** Últimas ~60 partidas (resumo) e o detalhe de uma, para o seu histórico contra cada campeão. */
+  async getRecentGames(limit = 60): Promise<LcuGameSummary[]> {
+    const out: LcuGameSummary[] = []
+    for (let beg = 0; beg < limit; beg += 20) {
+      const res = await this.request<{ games?: { games?: LcuGameSummary[] } }>(
+        'GET',
+        `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=${beg}&endIndex=${beg + 20}`,
+      ).catch(() => null)
+      const games = res?.games?.games ?? []
+      out.push(...games)
+      if (games.length < 20) break
+    }
+    return out
+  }
+
+  getGameDetail(gameId: number): Promise<LcuGameDetail | null> {
+    return this.request<LcuGameDetail>('GET', `/lol-match-history/v1/games/${Number(gameId)}`)
   }
 
   request<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {

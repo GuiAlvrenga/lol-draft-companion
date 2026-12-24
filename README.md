@@ -45,6 +45,16 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.4.0
+
+- **Lista de compras** (overlay): as peças que faltam para o próximo item, o preço de cada uma (descontando o que você já tem), o que o ouro atual paga e qual comprar primeiro. No começo da partida mostra os itens iniciais; depois dos 4 min lembra da bota. Dá para esconder em Configurações → blocos do overlay.
+- **Build adaptada**: conforme o time inimigo (muita cura, tanques, só dano físico ou mágico, muito controle), troca no máximo uma bota e um item, e diz o motivo. Nunca mexe no primeiro item nem no que você já comprou. Um clique desfaz. Dá para desligar nas Configurações.
+- **Ban e alerta pelo seu histórico**: com 3 jogos ou mais contra um campeão, o seu resultado entra no ban sugerido. Quando o seu provável oponente trava, um card mostra como você costuma ir contra ele. Só usa as suas partidas; nada sobre quem está jogando.
+- **Partidas antigas**: ao conectar no cliente, o app lê as suas últimas partidas de Summoner's Rift (só campeões e os seus números).
+- **Análise escrita e calendário** (Histórico): resumo da partida, o que foi bem, o que melhorar e um foco para a próxima, comparando com a sua média. O calendário mostra vitórias, derrotas e PDL por dia, com filtro de fila e campeão.
+- **Build por estilo**: campeões que jogam de mais de um jeito (Kayn vermelho/azul, Varus crítico/ao contato) mostram um card por estilo, somando as partidas dos Monos. Dá para lembrar a escolha.
+- Correção: Serrespada Quimiopunk e Armadura de Espinhos agora contam como itens contra cura.
+
 ## Novidades da 1.3.0
 
 - **Plano da lane**: no Draft (e no overlay até os 14 min), quem é mais forte cedo (até 25 min), no meio (25–35) e no fim (35+) contra o seu oponente, com uma dica e os power spikes dos dois. Vem do win rate por duração da partida no Lolalytics, no elo escolhido.

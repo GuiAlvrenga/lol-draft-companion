@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { ImportResult, OtpPlayer } from '../../shared/types'
 import { orderSpells } from '../../shared/types'
 import { useApp } from '../store/appStore'
+import { StylePicker } from './StylePicker'
 import { ItemIcon, itemRole, RunesRow, SkillGrid, SpellIcon, tierPt } from './build'
 
 /** Fase 3 na tela de Draft: Top Players, Runas & Feitiços, Build e Ordem de Skills. */
@@ -35,6 +36,7 @@ export function BuildPanel({ enemyName }: { enemyName: string | null }) {
 
   return (
     <>
+      <StylePicker />
       <section>
         <h3 className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
           <Trophy size={13} /> Builds de {champ?.name ?? '…'}
@@ -148,6 +150,7 @@ function buildSubtitle(player: OtpPlayer, mode: string): string {
   if (mode === 'ARAM') return player.kind === 'Maior WR' ? 'a de maior win rate no ARAM' : 'a mais jogada no ARAM'
   if (mode === 'ARENA') return player.kind === 'Maior WR' ? 'os itens que mais tiram 1º lugar' : 'os itens mais usados na Arena'
   if (player.kind === 'Mais popular') return 'o que os Monos mais usam'
+  if (player.kind === 'Estilo') return 'o que os Monos usam nesse estilo'
   return 'build geral dele no campeão'
 }
 
@@ -156,6 +159,7 @@ const KIND_STYLE: Record<string, string> = {
   'Vs oponente': 'border-violet-400/50 bg-violet-400/10 text-violet-300',
   'Mais popular': 'border-sky-400/40 bg-sky-400/10 text-sky-300',
   'Maior WR': 'border-positive/40 bg-positive/10 text-positive',
+  Estilo: 'border-orange-400/40 bg-orange-400/10 text-orange-300',
   Mono: 'border-gold/40 bg-gold/10 text-gold',
   Main: 'border-border bg-surface-2 text-text',
   Especialista: 'border-border bg-surface-2 text-muted',
@@ -166,6 +170,7 @@ const KIND_HINT: Record<string, string> = {
   'Vs oponente': 'A build mais jogada contra o seu oponente de rota (Lolalytics, no elo escolhido)',
   'Mais popular': 'Junta o que os Monos mais usam (runas, itens e skills)',
   'Maior WR': 'O player com maior win rate (com amostra mínima)',
+  Estilo: 'Junta as partidas dos Monos nesse estilo de build',
   Mono: 'Joga quase só esse campeão (60%+ das partidas)',
   Main: 'Campeão principal dele (30%+ das partidas)',
   Especialista: 'Joga bem o campeão, mas varia de pick',

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Bell,
+  Check,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -12,6 +13,7 @@ import {
   Minimize2,
   Pencil,
   Shield,
+  ShoppingCart,
   Sparkles,
   Star,
   Swords,
@@ -24,7 +26,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { ChampionSummary, LaneSide, ObjectiveCount, OverlayBlockId, OverlayBlocks, OverlayState, Settings, StaticData, StoreData, ThreatInfo } from '../../shared/types'
+import type { BuildSwap, ChampionSummary, LaneSide, ObjectiveCount, OverlayBlockId, OverlayBlocks, OverlayState, Settings, ShoppingList, StaticData, StoreData, ThreatInfo } from '../../shared/types'
 import { DEFAULT_SETTINGS } from '../../shared/types'
 import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { LanePlanCard } from '../components/LanePlanCard'
@@ -303,6 +305,8 @@ function FullPanel({
       <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border">
         {/* Coluna esquerda */}
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
+          {blocks.shopping && state.shopping && <Shopping list={state.shopping} gold={state.loading ? null : state.currentGold} sd={sd} />}
+
           {blocks.build && (
             <Section icon={<Hammer size={13} />} title="Build Core & Inicial">
               {build ? (
@@ -324,14 +328,16 @@ function FullPanel({
                       const owned = state.owned.includes(id)
                       const next = state.nextItem?.id === id
                       const canBuy = next && state.buyAlert?.full
+                      const swap = state.swaps?.find((s) => s.active && s.to === id)
                       return (
                         <div
                           key={id}
                           className={`relative flex flex-1 flex-col items-center rounded-lg border p-1.5 ${
-                            canBuy ? 'buy-glow border-gold' : owned || next ? 'border-gold/70 bg-gold/[0.05]' : 'border-border bg-surface/50'
+                            canBuy ? 'buy-glow border-gold' : owned || next || swap ? 'border-gold/70 bg-gold/[0.05]' : 'border-border bg-surface/50'
                           }`}
                         >
                           <ItemIcon id={id} sd={sd} size={34} owned={owned} />
+                          {swap && <span className="mt-1 text-center text-[10px] leading-tight text-gold">{swap.reason}</span>}
                           {next && state.nextItem && (
                             <span className="mt-1 rounded bg-base/80 px-1 text-[10px] tabular-nums text-gold">
                               {state.nextItem.missing === 0 ? 'Pode comprar!' : `${state.loading ? 'Custa' : 'Falta'}: ${state.nextItem.missing.toLocaleString('pt-BR')}`}
@@ -341,7 +347,8 @@ function FullPanel({
                       )
                     })}
                   </div>
-                  {state.buyAlert && !state.buyAlert.full && (
+                  {state.swaps && state.swaps.length > 0 && <Swaps swaps={state.swaps} sd={sd} />}
+                  {state.buyAlert && !state.buyAlert.full && !(blocks.shopping && state.shopping) && (
                     <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gold">
                       <Bell size={11} /> Dá para comprar {sd?.items[String(state.buyAlert.itemId)]?.name ?? 'um componente'} agora
                     </div>
@@ -455,6 +462,106 @@ function FullPanel({
 
           {blocks.objectives && state.objectives && <Objectives ally={state.objectives.ally} enemy={state.objectives.enemy} />}
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Lista de compras: peças que faltam, com o preço de cada uma e o que o ouro já paga. */
+function Shopping({ list, gold, sd }: { list: ShoppingList; gold: number | null; sd: StaticData | null }) {
+  const money = (n: number) => n.toLocaleString('pt-BR')
+  const name = (id: number) => sd?.items[String(id)]?.name ?? String(id)
+  return (
+    <section className="rounded-lg border border-gold/50 bg-gold/[0.04] px-3 py-2">
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
+        <ShoppingCart size={13} /> {list.kind === 'start' ? 'Começo da partida' : 'Lista de compras'}
+        {gold !== null && <span className="ml-auto font-normal normal-case tracking-normal text-muted">Ouro: <b className="tabular-nums text-gold">{money(gold)}</b></span>}
+      </div>
+      {list.itemId !== null && (
+        <div className="mb-1.5 flex items-center gap-2.5">
+          <ItemIcon id={list.itemId} sd={sd} size={32} />
+          <div className="min-w-0 leading-tight">
+            <div className="truncate text-[13px] font-semibold">{name(list.itemId)}</div>
+            <div className={`text-[11.5px] tabular-nums ${list.canFinish ? 'font-semibold text-positive' : 'text-muted'}`}>
+              {list.canFinish ? (
+                `Dá para fechar agora por ${money(list.missing)}`
+              ) : (
+                <>
+                  Custa <b className="text-gold">{money(list.missing)}</b>
+                  {list.missing < list.total && ' (já descontado o que você tem)'}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-col gap-1">
+        {list.parts.map((p, i) => {
+          const buy = p.status === 'first' || p.status === 'afford'
+          return (
+            <div key={`${p.id}-${i}`} className={`flex items-center gap-2 rounded-md border px-2 py-1 text-[12px] ${buy ? 'border-positive/50 bg-positive/10' : 'border-border bg-surface/50'} ${p.status === 'owned' ? 'opacity-55' : ''}`}>
+              <ItemIcon id={p.id} sd={sd} size={22} />
+              <span className="min-w-0 flex-1 truncate">
+                {name(p.id)}
+                {p.count > 1 && ` x${p.count}`}
+                {p.forId && <span className="text-muted"> (para {name(p.forId)})</span>}
+              </span>
+              {p.status === 'owned' ? (
+                <span className="flex items-center gap-1 text-[11px] text-muted"><Check size={11} /> comprado</span>
+              ) : (
+                <>
+                  <span className={`text-[11px] ${buy ? 'text-positive' : 'text-muted'}`}>{p.status === 'first' ? 'compre primeiro' : p.status === 'afford' ? 'também dá' : 'pode esperar'}</span>
+                  <span className={`w-[42px] text-right font-semibold tabular-nums ${buy ? 'text-positive' : ''}`}>{money(p.price)}</span>
+                </>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {list.kind === 'item' && list.combine > 0 && list.parts.length > 0 && (
+        <div className="mt-1 flex justify-between px-2 text-[11px] tabular-nums text-muted">
+          <span>Fechar o item</span>
+          <span>{money(list.combine)}</span>
+        </div>
+      )}
+      {list.boots && (
+        <div className={`mt-1.5 flex items-center gap-2 border-t border-border pt-1.5 text-[11.5px] ${list.boots.afford ? 'text-positive' : 'text-muted'}`}>
+          <ItemIcon id={list.boots.id} sd={sd} size={20} />
+          <span className="min-w-0 flex-1 truncate">Não esqueça a bota: {name(list.boots.id)}</span>
+          <span className="font-semibold tabular-nums">{money(list.boots.price)}</span>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** O que mudou na build por causa do time inimigo. Clicar desfaz ou refaz a troca. */
+function Swaps({ swaps, sd }: { swaps: BuildSwap[]; sd: StaticData | null }) {
+  const on = swaps.filter((s) => s.active).length
+  return (
+    <div className="mt-2">
+      <div className="mb-1 text-[11px] text-muted">
+        {on === 0 ? 'Build original (trocas desfeitas)' : on === 1 ? '1 item adaptado para esta partida' : `${on} itens adaptados para esta partida`}
+      </div>
+      <div className="flex flex-col gap-1">
+        {swaps.map((s) => (
+          <button
+            key={s.to}
+            type="button"
+            data-interactive
+            onClick={() => void window.companion.overlay.toggleSwap(s.to)}
+            title={s.active ? 'Clique para voltar ao item original' : 'Clique para adaptar de novo'}
+            className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11.5px] hover:border-gold ${s.active ? 'border-gold/40 bg-gold/[0.06]' : 'border-border opacity-60'}`}
+          >
+            <ItemIcon id={s.from} sd={sd} size={18} className={s.active ? 'opacity-50 grayscale' : ''} />
+            <span className="text-gold">→</span>
+            <ItemIcon id={s.to} sd={sd} size={22} className={s.active ? '' : 'opacity-50 grayscale'} />
+            <span className="min-w-0 flex-1 truncate">
+              <span className="text-gold">{s.reason}</span> <span className="text-muted">{s.detail}</span>
+            </span>
+            <span className="shrink-0 text-[10.5px] text-muted">{s.active ? 'desfazer' : 'usar'}</span>
+          </button>
+        ))}
       </div>
     </div>
   )

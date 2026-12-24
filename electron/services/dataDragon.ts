@@ -152,8 +152,10 @@ export class DataDragon {
       ]
       const out: StaticData = { version, items: {}, spells: {}, runes: {}, abilities: {}, runeStyle: {} }
       for (const [id, it] of Object.entries(items.data)) {
-        // Marca anti-cura pela descrição (não existe tag para isso no Data Dragon).
-        const tags = /Feridas Dolorosas|Grievous/i.test(it.description) ? [...it.tags, 'AntiHeal'] : it.tags
+        // Marca anti-cura e letalidade pela descrição (não existe tag para isso no Data Dragon).
+        const tags = [...it.tags]
+        if (/Feridas? Dolorosas?|Ferimentos?|Grievous/i.test(it.description)) tags.push('AntiHeal')
+        if (/Letalidade|Lethality/i.test(it.description)) tags.push('Lethality')
         out.items[id] = { name: it.name, gold: it.gold.total, image: it.image.full, tags, from: (it.from ?? []).map(Number) }
       }
       for (const sp of Object.values(spells.data)) out.spells[sp.key] = { name: sp.name, image: sp.image.full }

@@ -4,6 +4,7 @@ import {
   DEFAULT_OVERLAY_BLOCKS,
   DEFAULT_SETTINGS,
   STATS_TIERS,
+  type BuildStyleId,
   type FavoriteBuild,
   type MatchRecord,
   type OverlayBlockId,
@@ -98,7 +99,24 @@ export class LocalStore {
   }
 
   clearHistory(): void {
-    this.data = { ...this.data, history: [] }
+    this.data = { ...this.data, history: [], imported: [], importSince: Date.now() }
+    this.save()
+  }
+
+  /** Partidas antigas lidas do cliente do LoL. */
+  addImported(recs: MatchRecord[]): void {
+    const known = new Set(this.data.imported.map((r) => r.gameId))
+    const fresh = recs.filter((r) => !known.has(r.gameId) && r.at >= this.data.importSince)
+    if (!fresh.length) return
+    this.data = { ...this.data, imported: [...fresh, ...this.data.imported].sort((a, b) => b.at - a.at).slice(0, 300) }
+    this.save()
+  }
+
+  setStyle(championKey: string, style: BuildStyleId | null): void {
+    const styles = { ...this.data.styles }
+    if (style) styles[championKey] = style
+    else delete styles[championKey]
+    this.data = { ...this.data, styles }
     this.save()
   }
 
@@ -110,6 +128,8 @@ export class LocalStore {
     this.save()
   }
 }
+
+const STYLE_IDS: BuildStyleId[] = ['ap', 'tank', 'lethality', 'crit', 'onhit', 'fighter']
 
 /** Garante formato válido mesmo com arquivo antigo/corrompido ou dados vindos da interface. */
 export function normalize(raw: Partial<StoreData>): StoreData {
@@ -133,6 +153,7 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     overlayDeadMode: ['always', 'hideWhenDead', 'onlyWhenDead'].includes(s.overlayDeadMode) ? s.overlayDeadMode : 'always',
     overlayPhaseLayout: s.overlayPhaseLayout !== false,
     overlayItemAlerts: Boolean(s.overlayItemAlerts),
+    overlayAdaptBuild: s.overlayAdaptBuild !== false,
     overlayBlocks: normalizeBlocks(s.overlayBlocks),
     overlayPositions: normalizePositions(s.overlayPositions),
     flashKey: s.flashKey === 'F' ? 'F' : 'D',
@@ -169,11 +190,12 @@ export function normalize(raw: Partial<StoreData>): StoreData {
   for (const [k, v] of Object.entries(raw.overlayProfiles ?? {})) {
     if (v && typeof v === 'object') overlayProfiles[k] = { blocks: normalizeBlocks(v.blocks), positions: normalizePositions(v.positions), savedAt: Number(v.savedAt) || Date.now() }
   }
-  const history = (Array.isArray(raw.history) ? raw.history : [])
-    .filter((h) => h && typeof h.championKey === 'string' && Number(h.at))
-    .slice(0, 300)
+  const matches = (list: unknown): MatchRecord[] =>
+    (Array.isArray(list) ? (list as MatchRecord[]) : []).filter((h) => h && typeof h.championKey === 'string' && Number(h.at)).slice(0, 300)
+  const styles: StoreData['styles'] = {}
+  for (const [k, v] of Object.entries(raw.styles ?? {})) if (STYLE_IDS.includes(v)) styles[k] = v
 
-  return { version: 1, pool, settings, matchupNotes, favorites, overlayProfiles, history }
+  return { version: 1, pool, settings, matchupNotes, favorites, overlayProfiles, history: matches(raw.history), imported: matches(raw.imported), importSince: Number(raw.importSince) || 0, styles }
 }
 
 function normalizeBlocks(raw: unknown): OverlayBlocks {

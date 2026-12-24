@@ -1,5 +1,6 @@
 import type {
   BanSuggestion,
+  PersonalVs,
   ChampionSummary,
   CompXray,
   DraftSlot,
@@ -15,6 +16,7 @@ import type {
 import { CONDITIONS, LANES } from '../../shared/types'
 import { traitsFor } from './championTraits'
 import { normalizeWr, type CounterTable, type LaneList, type TeamTable } from './providers/matchupStats'
+import { MIN_PERSONAL_GAMES } from '../../shared/personal'
 
 /**
  * Motor do Draft: funções puras (sem rede), fáceis de testar.
@@ -476,6 +478,12 @@ export function rank(recs: Recommendation[]): Recommendation[] {
 
 const TIER_WEIGHT: Record<Tier, number> = { 1: 1, 2: 0.6, 3: 0.3 }
 
+/** Peso do seu histórico no ban: puxado para 50% com poucos jogos; negativo quando você costuma ganhar. */
+function personalPain(p: PersonalVs | null): number {
+  if (!p) return 0
+  return (50 - ((p.wins + 2) / (p.games + 4)) * 100) * 0.4
+}
+
 /** Campeões que mais counteram a sua pool na sua rota, ponderados pelo quanto aparecem. */
 export function suggestBans(
   pool: PoolEntry[],
@@ -484,6 +492,8 @@ export function suggestBans(
   unavailable: Set<string>,
   champs: Record<string, ChampionSummary>,
   limit = 3,
+  /** O seu desempenho contra cada campeão: pesa a partir de 3 jogos. */
+  personal: Record<string, PersonalVs> = {},
 ): BanSuggestion[] {
   if (!lane) return []
   const list = stats.laneList(lane)
@@ -507,7 +517,12 @@ export function suggestBans(
   }
 
   const pr = (cid: string) => list?.champions[cid]?.pr ?? 0.5
-  const ranked = [...threat.entries()].map(([cid, t]) => ({ cid, ...t, final: t.score * Math.sqrt(Math.max(pr(cid), 0.1)) }))
+  // Quem mais te dá trabalho entra na conta mesmo sem counterar a pool no geral.
+  const own = (cid: string) => (personal[cid] && personal[cid].games >= MIN_PERSONAL_GAMES ? personal[cid] : null)
+  for (const cid of Object.keys(personal)) if (own(cid) && !unavailable.has(cid) && !poolKeys.has(cid) && !threat.has(cid)) threat.set(cid, { score: 0, worst: null })
+  const ranked = [...threat.entries()]
+    .map(([cid, t]) => ({ cid, ...t, final: (t.score + personalPain(own(cid))) * Math.sqrt(Math.max(pr(cid), 0.1)) }))
+    .filter((r) => r.final > 0)
   ranked.sort((a, b) => b.final - a.final)
 
   if (ranked.length === 0 && list) {
@@ -522,7 +537,10 @@ export function suggestBans(
 
   return ranked.slice(0, limit).map((r) => ({
     championKey: r.cid,
-    reason: r.worst ? `Countera ${champs[r.worst.key]?.name ?? 'sua pool'} (${r.worst.wr.toFixed(1)}%)` : 'Countera sua pool',
+    personal: personal[r.cid] ? { wins: personal[r.cid].wins, losses: personal[r.cid].games - personal[r.cid].wins } : null,
+    reason: own(r.cid)?.hard
+      ? `Te dá trabalho${r.worst ? ` e countera ${champs[r.worst.key]?.name ?? 'sua pool'}` : ''}`
+      : r.worst ? `Countera ${champs[r.worst.key]?.name ?? 'sua pool'} (${r.worst.wr.toFixed(1)}%)` : 'Você costuma perder para ele',
   }))
 }
 

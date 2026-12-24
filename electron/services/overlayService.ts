@@ -1,8 +1,10 @@
 import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
 import { modeFromMap } from '../../shared/types'
+import { adaptBuild } from './adaptBuild'
 import type { BuildService } from './buildService'
 import { classifyMatchup } from './draftEngine'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
+import { buildShopping, missingPrice } from './shopping'
 import {
   buildThreats,
   buyAlert,
@@ -50,6 +52,9 @@ export class OverlayService {
   /** Retrato aos 10 minutos (CS, mortes e ouro em itens contra o oponente), para o pós-jogo. */
   private at10: { cs: number; deaths: number; goldDiff: number | null } | null = null
 
+  /** Trocas da build que você desfez nesta partida. */
+  private revertedSwaps = new Set<number>()
+
   constructor(
     private readonly live: { allGameData(): Promise<LiveGameData | null> },
     private readonly stats: MatchupStats,
@@ -62,6 +67,7 @@ export class OverlayService {
     private readonly log: (msg: string) => void = () => {},
     private readonly opts: {
       itemAlerts?: () => boolean
+      adaptBuild?: () => boolean
       csTarget?: () => number
       hasProfile?: (championKey: string) => boolean
       onMatchEnd?: (rec: MatchRecord) => void
@@ -85,6 +91,12 @@ export class OverlayService {
   cyclePlayer(delta: number): void {
     this.builds.selectPlayer(this.builds.getSelected() + delta)
     void this.refresh()
+  }
+
+  /** Desfaz (ou refaz) uma troca da build adaptada. */
+  toggleSwap(itemId: number): void {
+    if (!this.revertedSwaps.delete(itemId)) this.revertedSwaps.add(itemId)
+    void this.refresh().catch(() => undefined)
   }
 
   /**
@@ -135,6 +147,7 @@ export class OverlayService {
         this.last = null
         this.at10 = null
         this.enemyItems.clear()
+        this.revertedSwaps.clear()
         this.alerts = []
         this.matchupCache.clear()
         this.emit(null)
@@ -182,12 +195,32 @@ export class OverlayService {
     }
     if (builds) this.builds.setOpponent?.(enemyChamp?.key ?? null)
     const player = builds ? this.builds.selectedPlayer() : null
-    const build = player?.build ?? null
-
     const owned = me.items.map((i) => i.itemID)
+
+    // Build adaptada ao time inimigo (só em Summoner's Rift; dá para desligar).
+    const base = player?.build ?? null
+    const enemyChamps = players.filter((p) => p.team !== me.team).map((p) => findChampion(p, champs)).filter((c): c is ChampionSummary => !!c)
+    const adapted =
+      base && myChamp && sr && this.opts.adaptBuild?.() !== false
+        ? adaptBuild({ build: base, me: myChamp, enemies: enemyChamps, owned, reverted: this.revertedSwaps, sd })
+        : { build: base, swaps: [] }
+    const build = adapted.build
     const currentGold = Math.floor(data.activePlayer?.currentGold ?? 0)
     const nextId = build?.coreItems.find((id) => !owned.includes(id)) ?? null
-    const nextItem = nextId ? { id: nextId, missing: Math.max(0, (sd.items[String(nextId)]?.gold ?? 0) - currentGold) } : null
+    const nextItem = nextId ? { id: nextId, missing: Math.max(0, missingPrice(nextId, owned, sd) - currentGold) } : null
+    const shopping = build
+      ? buildShopping({
+          gameTime: data.gameData?.gameTime ?? 0,
+          loading,
+          // Na tela de carregamento a API ainda não abriu: todo mundo começa com 500 no Rift.
+          gold: loading && sr ? 500 : currentGold,
+          nextId,
+          startItems: build.startItems,
+          boots: build.boots,
+          inventory: me.items.map((i) => ({ id: i.itemID, count: i.count ?? 1 })),
+          sd,
+        })
+      : null
 
     const abilities = data.activePlayer?.abilities ?? {}
     const abilityLevels: Record<string, number> = {}
@@ -197,7 +230,7 @@ export class OverlayService {
     const nextSkill = build?.skillOrder[spent] ?? null
 
     const threats = buildThreats(data, champs, sd, locked?.championKey ?? null)
-    const situational = recommendSituational(threats, myChamp, build?.situational ?? [], owned, sd)
+    const situational = recommendSituational(threats, myChamp, build?.situational ?? [], owned, sd).filter((s) => !build?.coreItems.includes(s.itemId))
 
     const completed = (p: LivePlayer) => p.items.filter((i) => isCompletedItem(i.itemID, sd) && !sd.items[String(i.itemID)]?.tags.includes('Boots')).length
     const powerSpike = powerSpikeLine(
@@ -261,6 +294,8 @@ export class OverlayService {
       owned,
       currentGold,
       nextItem,
+      shopping,
+      swaps: adapted.swaps,
       level,
       abilityLevels,
       nextSkill,

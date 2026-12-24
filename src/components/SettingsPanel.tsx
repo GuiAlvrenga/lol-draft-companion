@@ -117,6 +117,9 @@ export function SettingsPanel() {
           <Row label="Avisos de item inimigo" hint='Ex.: "Syndra fechou Zhonya"'>
             <Toggle label="Avisos de item inimigo" checked={settings.overlayItemAlerts} onChange={(v) => updateSettings({ overlayItemAlerts: v })} />
           </Row>
+          <Row label="Adaptar build ao time inimigo" hint="Troca até 2 itens no overlay e diz contra o quê">
+            <Toggle label="Adaptar build ao time inimigo" checked={settings.overlayAdaptBuild} onChange={(v) => updateSettings({ overlayAdaptBuild: v })} />
+          </Row>
           <Row label="Meta de CS por minuto">
             <input
               type="number"

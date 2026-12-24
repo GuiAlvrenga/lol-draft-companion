@@ -1,5 +1,6 @@
-import type { ChampionBuilds, ChampionSummary, DraftState, FavoriteBuild, GameMode, ImportResult, Lane, LanePlan, OtpBuild, OtpPlayer, Settings, StaticData } from '../../shared/types'
+import type { BuildStyle, BuildStyleId, ChampionBuilds, ChampionSummary, DraftState, FavoriteBuild, GameMode, ImportResult, Lane, LanePlan, OtpBuild, OtpPlayer, Settings, StaticData } from '../../shared/types'
 import { orderSpells } from '../../shared/types'
+import { adviseStyles, buildStyles } from './buildStyles'
 import { assembleBuilds } from './buildVariants'
 import { traitsFor } from './championTraits'
 import { aramPlayers, arenaPlayers, buildLanePlan, matchupPlayer } from './lolaBuild'
@@ -40,6 +41,9 @@ export class BuildService {
   private vsPlayer: OtpPlayer | null = null
   private lanePlan: LanePlan | null = null
   private matchupWanted: string | null = null
+  private styles: BuildStyle[] = []
+  /** Seleção de verdade acontecendo agora (não simulada). */
+  private selecting = false
 
   constructor(
     private readonly otp: OtpBuilds,
@@ -50,6 +54,7 @@ export class BuildService {
     private readonly getFavorite: (championKey: string) => FavoriteBuild | null = () => null,
     private readonly getStatic: () => Promise<StaticData | null> = async () => null,
     private readonly lola: Pick<MatchupStats, 'matchup' | 'aram' | 'arena' | 'counters'> | null = null,
+    private readonly getStyle: (championKey: string) => BuildStyleId | null = () => null,
   ) {}
 
   /** Modo da partida (vem do mapa da Seleção/partida). Trocar de modo recarrega as builds. */
@@ -137,7 +142,7 @@ export class BuildService {
     const prevIdx = this.selected
     const prevId = this.selectedPlayer()?.id
     const players = this.assemble(this.current.championKey)
-    this.current = { ...this.current, players }
+    this.current = { ...this.current, players, styles: this.styles }
     const idx = players.findIndex((p) => p.id === prevId)
     const vsIdx = players.findIndex((p) => p.id === 'vs')
     this.selected = preferVs && vsIdx >= 0 && prevIdx === 0 && prevId !== 'favorite' ? vsIdx : idx >= 0 ? idx : 0
@@ -145,6 +150,7 @@ export class BuildService {
   }
 
   private assemble(championKey: string): OtpPlayer[] {
+    this.styles = []
     const champs = this.getChampions()
     const fav = this.getFavorite(championKey)
     if (this.mode !== 'SR') {
@@ -154,7 +160,12 @@ export class BuildService {
     const enemies = this.enemyKeys.map((k) => champs.find((c) => c.key === k)).filter((c): c is ChampionSummary => !!c)
     const list = assembleBuilds(this.raw, fav, enemies, this.sd)
     if (this.vsPlayer) list.splice(fav ? 1 : 0, 0, this.vsPlayer)
-    return list
+    const champ = champs.find((c) => c.key === championKey)
+    const found = champ ? buildStyles(this.raw, champ, this.sd) : { styles: [], players: [] }
+    this.styles = adviseStyles(found.styles, enemies)
+    list.push(...found.players)
+    // As variantes só servem para achar os estilos: não vão para a interface.
+    return list.map(({ variants: _v, ...p }) => p)
   }
 
   /** Salva (ou remove, se já for) a build da posição como favorita do campeão. */
@@ -186,13 +197,27 @@ export class BuildService {
     return this.current?.players[this.selected] ?? null
   }
 
+  /** Escolhe o estilo. Se o campeão já está travado, runas e loja acompanham (se a importação automática estiver ligada). */
+  async chooseStyle(id: BuildStyleId): Promise<void> {
+    const cur = this.current
+    const idx = cur?.players.findIndex((p) => p.id === `style-${id}`) ?? -1
+    if (!cur || idx < 0) return
+    this.selectPlayer(idx)
+    const s = this.getSettings()
+    if (this.selecting && this.lcu.connected && this.lastLocked?.championKey === cur.championKey && (s.autoImportRunes || s.itemSetInShop)) {
+      await this.autoApply(cur.championKey, cur.players[idx])
+    }
+  }
+
   /** Chamado a cada atualização do Draft. */
   onDraft(state: DraftState | null): void {
     if (!state) {
       this.wanted = null
+      this.selecting = false
       this.autoImported.clear()
       return
     }
+    this.selecting = !state.demo
     this.setEnemies((state.enemies ?? []).map((e) => e.championKey ?? '').filter(Boolean))
     if (state.mode) this.setMode(state.mode)
     const key = state.myChampionKey ?? state.focus?.allyKey ?? null
@@ -219,6 +244,7 @@ export class BuildService {
     this.wanted = id
     this.selected = 0
     this.raw = []
+    this.styles = []
     this.vsPlayer = null
     this.lanePlan = null
     this.matchupWanted = null
@@ -243,8 +269,13 @@ export class BuildService {
         mode,
         opponentKey: this.opponent,
         lanePlan: this.lanePlan,
+        styles: this.wanted === id ? this.styles : [],
       }
       if (this.wanted === id) {
+        // Estilo lembrado para este campeão: já começa nele.
+        const style = this.getStyle(championKey)
+        const styleIdx = style ? list.findIndex((p) => p.id === `style-${style}`) : -1
+        if (styleIdx >= 0) this.selected = styleIdx
         this.current = result
         this.onBuilds(result)
         void this.loadMatchup()
@@ -320,6 +351,13 @@ export class BuildService {
     const builds = await this.load(championKey, lane)
     const player = builds.players[this.selected] ?? builds.players[0]
     if (!player?.build) return
+    await this.autoApply(championKey, player)
+  }
+
+  /** Aplica só o que está ligado nas configurações (runas e/ou loja). */
+  private async autoApply(championKey: string, player: OtpPlayer): Promise<void> {
+    const s = this.getSettings()
+    if (!player.build) return
     if (s.autoImportRunes) await this.apply(championKey, player, s.itemSetInShop)
     else await this.lcu.writeItemSet(championKey, `${championKey} • ${player.name}`, itemSetBlocks(player.build), MAP_OF_MODE[this.mode]).catch(() => undefined)
   }
