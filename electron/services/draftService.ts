@@ -16,6 +16,7 @@ import {
   type LcuChampSelectSession,
   type StatsView,
 } from './draftEngine'
+import { analyzeBotLane } from './botLane'
 import { lolalyticsSlug, normalizeWr, type CounterTable, type LaneList, type MatchupStats, type TeamTable } from './providers/matchupStats'
 
 /**
@@ -179,6 +180,8 @@ export class DraftService {
 
     const base: DraftState = {
       opponentRecord: laner ? (personal[laner.championKey!] ?? null) : null,
+      // Mantém a análise anterior enquanto recalcula (sem piscar).
+      botLane: this.state?.botLane && this.state.botLane.me === me?.championKey ? this.state.botLane : null,
       active: true,
       demo: this.demo,
       mode: 'SR',
@@ -233,7 +236,9 @@ export class DraftService {
       const slug = slugOf(champs, a.championKey)
       if (slug) jobs.push(cache.loadCounters(this.stats, a.championKey, slug, a.lane, a.lane))
     }
+    const botLaneP = analyzeBotLane({ myLane, myKey: me?.championKey ?? null, allies, enemies, unavailable }, this.stats, champs).catch(() => null)
     await Promise.allSettled(jobs)
+    const botLane = await botLaneP
     if (gen !== this.generation) return
 
     const view = cache.view()
@@ -265,6 +270,7 @@ export class DraftService {
       pool: poolRecs,
       meta: metaRecs,
       bans: suggestBans([...poolByKey.values()], myLane, view, unavailable, champs, 3, personal),
+      botLane,
       loadingStats: false,
       statsError: this.stats.lastError,
       updatedAt: Date.now(),

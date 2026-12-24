@@ -26,7 +26,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { BuildSwap, ChampionSummary, LaneSide, ObjectiveCount, OverlayBlockId, OverlayBlocks, OverlayState, Settings, ShoppingList, StaticData, StoreData, ThreatInfo } from '../../shared/types'
+import type { BuildSwap, ChampionSummary, DuoSide, LaneSide, ObjectiveCount, OverlayBlockId, OverlayBlocks, OverlayState, Settings, ShoppingList, StaticData, StoreData, ThreatInfo } from '../../shared/types'
 import { DEFAULT_SETTINGS } from '../../shared/types'
 import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { LanePlanCard } from '../components/LanePlanCard'
@@ -187,6 +187,12 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
         <>
           <span className="h-8 w-px bg-border" />
           <EnemyAdc adc={state.enemyAdc} me={state.lane?.me ?? null} champs={champs} sd={sd} />
+        </>
+      )}
+      {blocks.botDuo && state.botDuo && (
+        <>
+          <span className="h-8 w-px bg-border" />
+          <DuoSaldo duo={state.botDuo} />
         </>
       )}
       <button
@@ -406,6 +412,7 @@ function FullPanel({
 
         {/* Coluna direita */}
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
+          {blocks.botDuo && state.botDuo && <BotDuoLive duo={state.botDuo} champs={champs} sd={sd} />}
           {blocks.radar && (
             <Section icon={<Crosshair size={13} />} title={state.loading ? "Radar de Ameaças (pela comp)" : "Radar de Ameaças (ao vivo)"}>
               <div className="flex flex-col gap-1.5">
@@ -906,6 +913,64 @@ function GoldBar({ me, enemy }: { me: number; enemy: number }) {
     <span className="flex w-[64px] shrink-0 overflow-hidden rounded-full bg-negative/60" title={`Ouro estimado: você ${me} vs ${enemy}`}>
       <span className="h-1.5 bg-gold" style={{ width: `${mine}%` }} />
     </span>
+  )
+}
+
+/** Saldo de ouro em itens da sua dupla de bot contra a deles (faixa fina). */
+function DuoSaldo({ duo }: { duo: NonNullable<OverlayState['botDuo']> }) {
+  const diff = duo.ally.itemGold - duo.enemy.itemGold
+  return (
+    <div className="flex shrink-0 flex-col items-center whitespace-nowrap leading-tight" title="Ouro em itens da sua dupla de bot menos o da dupla deles">
+      <span className="text-[10.5px] text-muted">Dupla</span>
+      <span className={`text-[12px] font-semibold tabular-nums ${diff > 0 ? 'text-positive' : diff < 0 ? 'text-negative' : 'text-gold'}`}>
+        {diff > 0 ? '+' : diff < 0 ? '−' : ''}
+        {shortGold(Math.abs(diff))}
+      </span>
+    </div>
+  )
+}
+
+/** Bot 2v2 ao vivo: sua dupla contra a dupla inimiga (painel completo). */
+function BotDuoLive({ duo, champs, sd }: { duo: NonNullable<OverlayState['botDuo']>; champs: Record<string, ChampionSummary>; sd: StaticData | null }) {
+  const diff = duo.ally.itemGold - duo.enemy.itemGold
+  const icons = (d: DuoSide) => (
+    <div className="flex justify-center gap-1">
+      {[d.adc, d.sup].map((p, i) => (
+        <ChampImg key={i} champ={p ? champs[p.championKey] : undefined} version={sd?.version ?? null} size={24} round />
+      ))}
+    </div>
+  )
+  const lv = (d: DuoSide) => [d.adc?.level, d.sup?.level].map((n) => n ?? '—').join(' · ')
+  const k = (d: DuoSide) => (
+    <span className="tabular-nums">
+      {d.kills}/<span className="text-negative">{d.deaths}</span>/{d.assists}
+    </span>
+  )
+  const tone = diff > 0 ? 'text-positive' : diff < 0 ? 'text-negative' : 'text-gold'
+  const tip =
+    diff >= 600
+      ? `Dupla ${shortGold(diff)} na frente em itens: bom momento para pressionar a torre ou o dragão.`
+      : diff <= -600
+        ? `Dupla ${shortGold(-diff)} atrás em itens: jogue perto da torre e espere o jungle.`
+        : 'Duplas equilibradas em itens.'
+  return (
+    <Section icon={<Swords size={13} />} title="Bot 2v2 ao vivo">
+      <div className="grid grid-cols-[1fr_52px_1fr] items-center gap-y-1 rounded-lg bg-surface/50 px-2 py-2 text-center text-[12.5px]">
+        {icons(duo.ally)}
+        <span className="text-[10px] uppercase tracking-wide text-muted">vs</span>
+        {icons(duo.enemy)}
+        <span className={`font-semibold tabular-nums ${diff > 0 ? 'text-positive' : ''}`}>{shortGold(duo.ally.itemGold)}</span>
+        <span className="text-[10px] uppercase tracking-wide text-muted">ouro</span>
+        <span className={`font-semibold tabular-nums ${diff < 0 ? 'text-negative' : ''}`}>{shortGold(duo.enemy.itemGold)}</span>
+        {k(duo.ally)}
+        <span className="text-[10px] uppercase tracking-wide text-muted">KDA</span>
+        {k(duo.enemy)}
+        <span className="tabular-nums">{lv(duo.ally)}</span>
+        <span className="text-[10px] uppercase tracking-wide text-muted">nível</span>
+        <span className="tabular-nums">{lv(duo.enemy)}</span>
+      </div>
+      <p className={`mt-1.5 text-[11.5px] ${tone}`}>{tip}</p>
+    </Section>
   )
 }
 

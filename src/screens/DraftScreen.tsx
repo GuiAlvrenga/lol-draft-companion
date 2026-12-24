@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, NotebookPen, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CompXray, DraftSlot, DraftState, MatchupInfo, Recommendation } from '../../shared/types'
+import { BotLaneCard } from '../components/BotLaneCard'
 import { BuildPanel } from '../components/BuildPanel'
 import { LanePlanCard } from '../components/LanePlanCard'
 import { OpponentRecord } from '../components/OpponentRecord'
@@ -455,6 +456,8 @@ function MatchupDetails({ draft }: { draft: DraftState }) {
       </header>
 
       {draft.opponentRecord && <OpponentRecord record={draft.opponentRecord} note={ally ? `${ally.key}:${draft.opponentRecord.enemyKey}` : null} />}
+
+      {draft.botLane && <BotLaneCard bot={draft.botLane} />}
 
       <BuildPanel enemyName={enemy?.name ?? null} />
 

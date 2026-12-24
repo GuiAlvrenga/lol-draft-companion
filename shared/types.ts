@@ -126,6 +126,7 @@ export type OverlayBlockId =
   | 'lanePlan'
   | 'timers'
   | 'enemyAdc'
+  | 'botDuo'
 
 export type OverlayBlocks = Record<OverlayBlockId, boolean>
 
@@ -146,6 +147,7 @@ export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
   { id: 'lanePlan', label: 'Plano da lane' },
   { id: 'timers', label: 'Próximo objetivo (dragão, barão…)' },
   { id: 'enemyAdc', label: 'Ouro e KDA do ADC inimigo' },
+  { id: 'botDuo', label: 'Bot 2v2 (quando você é ADC ou suporte)' },
 ]
 
 export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
@@ -165,6 +167,7 @@ export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
   lanePlan: true,
   timers: true,
   enemyAdc: true,
+  botDuo: true,
 }
 
 export type StatsTier = 'platinum_plus' | 'emerald_plus' | 'diamond_plus' | 'master_plus'
@@ -447,10 +450,46 @@ export interface DraftState {
   bans: BanSuggestion[]
   /** O seu histórico contra o provável oponente de rota. */
   opponentRecord?: PersonalVs | null
+  /** Análise 2v2 da rota de baixo (quando você é ADC ou suporte). */
+  botLane?: BotLaneAnalysis | null
   xray: { ally: CompXray; enemy: CompXray }
   loadingStats: boolean
   statsError: string | null
   updatedAt: number
+}
+
+/** Uma linha da análise 2v2: WR (ajustado à média do elo) e jogos. */
+export interface BotLaneLine {
+  id: 'vsAdc' | 'vsSup' | 'duo' | 'theirDuo'
+  /** Os dois campeões da linha (o primeiro é sempre do seu lado, menos em "theirDuo"). */
+  keys: [string, string]
+  wr: number
+  games: number
+}
+
+export interface BotLanePick {
+  championKey: string
+  wr: number
+  games: number
+}
+
+export interface BotLaneAnalysis {
+  /** A sua rota: ADC (BOTTOM) ou suporte (UTILITY). */
+  role: 'BOTTOM' | 'UTILITY'
+  me: string
+  /** Seu parceiro de rota e a dupla inimiga (null = ainda não escolheu). */
+  partner: string | null
+  enemyAdc: string | null
+  enemySup: string | null
+  lines: BotLaneLine[]
+  /** Média das linhas (a dupla deles conta ao contrário). null sem nenhuma linha. */
+  score: number | null
+  verdict: MatchupVerdict
+  tip: string | null
+  /** Melhores parceiros para o seu campeão (quando o seu parceiro ainda não travou). */
+  bestPartners: BotLanePick[]
+  /** Campeões da rota do parceiro inimigo que mais te atrapalham (quando ele ainda não escolheu). */
+  threats: BotLanePick[]
 }
 
 // ---------------------------------------------------------------------------
@@ -696,6 +735,8 @@ export interface OverlayState {
   lanePlan?: LanePlan | null
   /** ADC inimigo (Summoner's Rift): KDA, CS, nível e ouro em itens. */
   enemyAdc?: LaneSide | null
+  /** Bot 2v2 ao vivo (quando você é ADC ou suporte). */
+  botDuo?: { ally: DuoSide; enemy: DuoSide } | null
   alerts: { id: string; text: string; at: number }[]
   /** Blocos e posição deste campeão vêm de um perfil salvo. */
   profileActive: boolean
@@ -709,6 +750,16 @@ export interface LaneSide {
   deaths: number
   assists: number
   itemGold: number
+}
+
+/** Uma dupla da rota de baixo: ADC e suporte somados. */
+export interface DuoSide {
+  adc: LaneSide | null
+  sup: LaneSide | null
+  itemGold: number
+  kills: number
+  deaths: number
+  assists: number
 }
 
 export interface ObjectiveCount {

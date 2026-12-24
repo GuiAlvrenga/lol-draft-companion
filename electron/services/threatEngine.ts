@@ -1,4 +1,4 @@
-import type { ChampionSummary, Lane, LaneSide, ObjectiveCount, OverlayState, SituationalPick, StaticData, ThreatInfo, ThreatProfile } from '../../shared/types'
+import type { ChampionSummary, DuoSide, Lane, LaneSide, ObjectiveCount, OverlayState, SituationalPick, StaticData, ThreatInfo, ThreatProfile } from '../../shared/types'
 import { traitsFor } from './championTraits'
 import { itemShopping } from './shopping'
 
@@ -288,6 +288,42 @@ export function enemyCarry(data: LiveGameData, me: LivePlayer, champs: ChampionS
     enemies.find((p) => laneOf(p) !== 'UTILITY' && findChampion(p, champs)?.tags.includes('Marksman')) ??
     null
   )
+}
+
+/** Suporte do time inimigo: rota de suporte; sem rota, o campeão de suporte que não é o ADC. */
+export function enemySupport(data: LiveGameData, me: LivePlayer, champs: ChampionSummary[], adc: LivePlayer | null): LivePlayer | null {
+  const enemies = (data.allPlayers ?? []).filter((p) => p.team !== me.team && p !== adc)
+  return enemies.find((p) => laneOf(p) === 'UTILITY') ?? enemies.find((p) => !laneOf(p) && findChampion(p, champs)?.tags.includes('Support')) ?? null
+}
+
+/** Bot 2v2 ao vivo: a sua dupla contra a dupla inimiga (só quando você é ADC ou suporte). */
+export function botDuo(
+  data: LiveGameData,
+  me: LivePlayer,
+  myLane: Lane | null,
+  champs: ChampionSummary[],
+  sd: StaticData,
+): { ally: DuoSide; enemy: DuoSide } | null {
+  if (myLane !== 'BOTTOM' && myLane !== 'UTILITY') return null
+  const players = data.allPlayers ?? []
+  const otherLane: Lane = myLane === 'BOTTOM' ? 'UTILITY' : 'BOTTOM'
+  const partner = players.find((p) => p !== me && p.team === me.team && laneOf(p) === otherLane) ?? null
+  const eAdc = enemyCarry(data, me, champs)
+  const eSup = enemySupport(data, me, champs, eAdc)
+  const side = (adc: LivePlayer | null, sup: LivePlayer | null): DuoSide => {
+    const ps = [adc, sup].filter((p): p is LivePlayer => Boolean(p))
+    return {
+      adc: adc ? laneSide(adc, champs, sd) : null,
+      sup: sup ? laneSide(sup, champs, sd) : null,
+      itemGold: ps.reduce((a, p) => a + itemGold(p, sd), 0),
+      kills: ps.reduce((a, p) => a + p.scores.kills, 0),
+      deaths: ps.reduce((a, p) => a + p.scores.deaths, 0),
+      assists: ps.reduce((a, p) => a + p.scores.assists, 0),
+    }
+  }
+  const ally = myLane === 'BOTTOM' ? side(me, partner) : side(partner, me)
+  if (!eAdc && !eSup) return null
+  return { ally, enemy: side(eAdc, eSup) }
 }
 
 export function itemGold(p: LivePlayer, sd: StaticData): number {
