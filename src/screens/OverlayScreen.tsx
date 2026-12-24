@@ -132,7 +132,7 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
   const soon = blocks.timers ? (state.upcoming ?? []).find((o) => o.spawnAt - state.gameTime <= 90) : undefined
   const start = state.build?.startItems ?? []
   return (
-    <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy ? 'buy-glow border-gold' : 'border-gold/30'}`}>
+    <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy ? 'border-positive/70' : 'border-gold/30'}`}>
       <DragHandle />
       <ChampImg champ={me} version={sd?.version ?? null} size={36} />
       <div className="flex min-w-0 items-center gap-2">
@@ -148,8 +148,10 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
           </>
         ) : buy ? (
           <>
-            <ItemIcon id={buy.itemId} sd={sd} size={30} />
-            <span className="truncate text-[12px] font-semibold text-gold">
+            <span className="buy-glow shrink-0 rounded-md border-2 border-positive bg-positive/20 p-px">
+              <ItemIcon id={buy.itemId} sd={sd} size={30} />
+            </span>
+            <span className="truncate text-[12px] font-semibold text-positive">
               {buy.full ? 'Pode comprar!' : 'Dá pra comprar'}
             </span>
           </>
@@ -333,7 +335,7 @@ function FullPanel({
                         <div
                           key={id}
                           className={`relative flex flex-1 flex-col items-center rounded-lg border p-1.5 ${
-                            canBuy ? 'buy-glow border-gold' : owned || next || swap ? 'border-gold/70 bg-gold/[0.05]' : 'border-border bg-surface/50'
+                            canBuy ? 'buy-glow border-positive bg-positive/10' : owned || next || swap ? 'border-gold/70 bg-gold/[0.05]' : 'border-border bg-surface/50'
                           }`}
                         >
                           <ItemIcon id={id} sd={sd} size={34} owned={owned} />

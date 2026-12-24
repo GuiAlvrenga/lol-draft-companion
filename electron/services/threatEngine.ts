@@ -1,5 +1,6 @@
 import type { ChampionSummary, Lane, LaneSide, ObjectiveCount, OverlayState, SituationalPick, StaticData, ThreatInfo, ThreatProfile } from '../../shared/types'
 import { traitsFor } from './championTraits'
+import { itemShopping } from './shopping'
 
 /**
  * Radar de Ameaças e situacionais ao vivo, a partir da Live Client Data API.
@@ -421,25 +422,12 @@ export function upcomingObjectives(data: LiveGameData, me: LivePlayer): NonNulla
 /** Próxima compra possível: o item inteiro ou o componente mais caro que cabe no ouro. */
 export function buyAlert(nextId: number | null, gold: number, owned: number[], sd: StaticData): OverlayState['buyAlert'] {
   if (!nextId) return null
-  const it = sd.items[String(nextId)]
-  if (!it) return null
-  // Componentes que você já tem abatem o preço (aproximação).
-  const ownedSet = [...owned]
-  let discount = 0
-  for (const c of it.from ?? []) {
-    const i = ownedSet.indexOf(c)
-    if (i >= 0) {
-      discount += sd.items[String(c)]?.gold ?? 0
-      ownedSet.splice(i, 1)
-    }
-  }
-  if (gold >= it.gold - discount) return { itemId: nextId, full: true }
-  const affordable = (it.from ?? [])
-    .filter((c) => !owned.includes(c))
-    .map((c) => ({ id: c, gold: sd.items[String(c)]?.gold ?? Infinity }))
-    .filter((c) => c.gold <= gold)
-    .sort((a, b) => b.gold - a.gold)[0]
-  return affordable ? { itemId: affordable.id, full: false } : null
+  // Mesma conta da lista de compras, para a faixa e o painel nunca discordarem.
+  const list = itemShopping(nextId, owned, gold, sd)
+  if (!list) return null
+  if (list.canFinish) return { itemId: nextId, full: true }
+  const part = list.parts.find((p) => p.status === 'first')
+  return part ? { itemId: part.id, full: false } : null
 }
 
 /** Novos itens fechados pelos inimigos desde a leitura anterior. */

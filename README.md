@@ -45,6 +45,11 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.4.1
+
+- Faixa e painel: o ícone do item fica **verde** quando o ouro já paga o item ou uma peça dele.
+- O aviso agora desconta também as peças pequenas que você já tem.
+
 ## Novidades da 1.4.0
 
 - **Lista de compras** (overlay): as peças que faltam para o próximo item, o preço de cada uma (descontando o que você já tem), o que o ouro atual paga e qual comprar primeiro. No começo da partida mostra os itens iniciais; depois dos 4 min lembra da bota. Dá para esconder em Configurações → blocos do overlay.
