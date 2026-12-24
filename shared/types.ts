@@ -845,6 +845,9 @@ export interface CompanionApi {
     toggleSwap(itemId: number): Promise<void>
     /** O mouse entrou/saiu de uma área clicável (o resto da janela deixa o clique passar para o jogo). */
     setInteractive(interactive: boolean): void
+    /** Arrastar pela alça: o main segue o cursor até dragEnd. */
+    dragStart(): void
+    dragEnd(): void
     /** Pede foco de teclado para editar a nota (e devolve depois). */
     setEditing(editing: boolean): void
     saveNote(text: string): Promise<void>

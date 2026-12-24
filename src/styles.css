@@ -65,10 +65,6 @@ html.overlay body {
   background: rgba(18, 20, 23, var(--overlay-alpha, 0.9));
   backdrop-filter: blur(12px);
 }
-/* Alça para arrastar o overlay (janela sem moldura). */
-.drag-handle {
-  -webkit-app-region: drag;
-}
 /* Modo fantasma: nada pega o clique, então os botões ficam discretos. */
 html.ghost [data-interactive] {
   opacity: 0.35;

@@ -32,6 +32,8 @@ export class OverlayWindow {
   private dead = false
   private champion: string | null = null
   private moveTimer: NodeJS.Timeout | null = null
+  private dragging = false
+  private dragTimer: NodeJS.Timeout | null = null
   private applying = false
   private topTimer: NodeJS.Timeout | null = null
   /** false quando outro programa já usa o atalho (o Windows não deixa registrar). */
@@ -106,7 +108,8 @@ export class OverlayWindow {
 
   /** Configurações mudaram (tamanho, fantasma, modo morto). */
   refreshSettings(): void {
-    if (this.mode !== 'hidden') this.apply()
+    // Salvar a posição no fim do arrasto mexe nas configurações: não reposiciona no meio dele.
+    if (this.mode !== 'hidden' && !this.dragging) this.apply()
   }
 
   private visible(): boolean {
@@ -170,9 +173,47 @@ export class OverlayWindow {
     }, 1000)
   }
 
+  /**
+   * Arrastar pela alça. A janela é transparente e deixa o clique passar para o
+   * jogo; a região de arrasto do Windows ("app-region: drag") não funciona
+   * direito assim. Então o main segue o cursor enquanto o botão está apertado.
+   */
+  dragStart(): void {
+    const win = this.win
+    if (!win || win.isDestroyed() || this.mode === 'hidden') return
+    this.dragEnd(false)
+    const start = screen.getCursorScreenPoint()
+    const [wx, wy] = win.getPosition()
+    this.dragging = true
+    win.setIgnoreMouseEvents(false)
+    const began = Date.now()
+    this.dragTimer = setInterval(() => {
+      if (!this.win || this.win.isDestroyed()) return this.dragEnd(false)
+      // Segurança: se o "soltou" se perder, para sozinho.
+      if (Date.now() - began > 20_000) return this.dragEnd()
+      const c = screen.getCursorScreenPoint()
+      const x = wx + c.x - start.x
+      const y = wy + c.y - start.y
+      const [cx, cy] = this.win.getPosition()
+      if (cx !== x || cy !== y) this.win.setPosition(x, y)
+    }, 12)
+  }
+
+  dragEnd(save = true): void {
+    if (this.dragTimer) clearInterval(this.dragTimer)
+    this.dragTimer = null
+    if (!this.dragging) return
+    this.dragging = false
+    const win = this.win
+    if (!win || win.isDestroyed() || this.mode === 'hidden' || !save) return
+    const [x, y] = win.getPosition()
+    this.savePosition(this.champion, this.mode as 'full' | 'compact', { x, y })
+    this.log(`overlay ${this.mode} arrastado para ${JSON.stringify({ x, y })}`)
+  }
+
   /** O mouse está sobre uma área clicável do painel (no modo fantasma, nada pega o clique). */
   setInteractive(interactive: boolean): void {
-    if (!this.win) return
+    if (!this.win || this.dragging) return
     if (interactive && !this.getSettings().overlayGhost) this.win.setIgnoreMouseEvents(false)
     else this.win.setIgnoreMouseEvents(true, { forward: true })
   }
@@ -197,6 +238,7 @@ export class OverlayWindow {
   }
 
   destroy(): void {
+    this.dragEnd(false)
     this.keepOnTop(false)
     this.unregisterShortcut()
     this.win?.destroy()
@@ -289,9 +331,9 @@ export class OverlayWindow {
     win.setVisibleOnAllWorkspaces(true)
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    // Arrastou pela alça: salva a nova posição do modo atual.
+    // Moveu a janela por outro caminho (ex.: Windows+setas): salva a nova posição do modo atual.
     win.on('moved', () => {
-      if (this.applying || this.mode === 'hidden') return
+      if (this.applying || this.dragging || this.mode === 'hidden') return
       if (this.moveTimer) clearTimeout(this.moveTimer)
       this.moveTimer = setTimeout(() => {
         const b = win.getBounds()

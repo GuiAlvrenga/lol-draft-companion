@@ -405,6 +405,8 @@ function registerIpc(): void {
   ipcMain.handle('overlay:toggle', () => overlayWindow.toggle())
   ipcMain.handle('game:getStatus', () => gameStatus())
   ipcMain.on('overlay:interactive', (_e, v: boolean) => overlayWindow.setInteractive(Boolean(v)))
+  ipcMain.on('overlay:dragStart', () => overlayWindow.dragStart())
+  ipcMain.on('overlay:dragEnd', () => overlayWindow.dragEnd())
   ipcMain.on('overlay:editing', (_e, v: boolean) => overlayWindow.setEditing(Boolean(v)))
   ipcMain.handle('overlay:saveNote', (_e, text: string) => {
     const s = overlay.getState()

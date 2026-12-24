@@ -118,8 +118,31 @@ export function OverlayApp() {
 // ---------------------------------------------------------------------------
 
 function DragHandle({ size = 14 }: { size?: number }) {
+  const [dragging, setDragging] = useState(false)
+  // Ref (e não só o estado): um clique rápido solta antes do React redesenhar.
+  const active = useRef(false)
+  const stop = () => {
+    if (!active.current) return
+    active.current = false
+    setDragging(false)
+    window.companion.overlay.dragEnd()
+  }
   return (
-    <span data-interactive className="drag-handle flex cursor-move items-center text-muted/70 hover:text-gold" title="Arraste para mudar o overlay de lugar">
+    <span
+      data-interactive
+      className={`-my-1 -ml-1 flex cursor-move touch-none select-none items-center self-stretch rounded px-1.5 ${dragging ? 'bg-gold/15 text-gold' : 'text-muted/70 hover:bg-gold/10 hover:text-gold'}`}
+      title="Segure e arraste para mudar o overlay de lugar"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        active.current = true
+        setDragging(true)
+        window.companion.overlay.dragStart()
+      }}
+      onPointerUp={stop}
+      onLostPointerCapture={stop}
+    >
       <GripVertical size={size} />
     </span>
   )
