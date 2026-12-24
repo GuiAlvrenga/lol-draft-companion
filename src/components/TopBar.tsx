@@ -9,6 +9,7 @@ const TABS: { id: Screen; label: string }[] = [
   { id: 'draft', label: 'Draft' },
   { id: 'history', label: 'Histórico' },
   { id: 'notes', label: 'Notas' },
+  { id: 'settings', label: 'Configurações' },
 ]
 
 export function TopBar() {
@@ -115,7 +116,7 @@ function GameChip() {
     <button
       type="button"
       onClick={() => void window.companion.overlay.toggle()}
-      title={status.shortcutOk ? `Atalho ${status.shortcut} registrado` : `O Windows não deixou registrar ${status.shortcut} (outro programa usa). Troque o atalho nas configurações.`}
+      title={status.shortcutOk ? `Atalho ${status.shortcut} registrado` : `O Windows não deixou registrar ${status.shortcut} (outro programa usa). Troque o atalho em Configurações → Atalhos.`}
       className={`no-drag flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px] ${
         status.shortcutOk ? 'border-gold/40 bg-gold/10 text-gold' : 'border-negative/40 bg-negative/10 text-negative'
       }`}

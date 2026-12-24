@@ -4,7 +4,6 @@ import { LANES, TIERS, type Lane, type PoolEntry, type Tier } from '../../shared
 import { AddChampionModal } from '../components/AddChampionModal'
 import { ChampionCard } from '../components/ChampionCard'
 import { LaneIcon } from '../components/LaneIcon'
-import { SettingsPanel } from '../components/SettingsPanel'
 import { useApp } from '../store/appStore'
 
 const DRAG_TYPE = 'application/x-pool-champion'
@@ -113,8 +112,6 @@ export function HubScreen() {
           })}
         </div>
       </section>
-
-      <SettingsPanel />
 
       {editing && <AddChampionModal initial={editing === 'new' ? null : editing} defaultLane={lane} onClose={() => setEditing(null)} />}
     </div>

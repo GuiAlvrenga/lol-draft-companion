@@ -15,7 +15,8 @@ import type {
   Tier,
 } from '../../shared/types'
 
-export type Screen = 'hub' | 'draft' | 'history' | 'notes' | 'champion'
+export type Screen = 'hub' | 'draft' | 'history' | 'notes' | 'champion' | 'settings'
+export type SettingsTopic = 'shortcuts' | 'overlay' | 'blocks' | 'goals' | 'client' | 'stats' | 'data' | 'system'
 
 interface AppState {
   ready: boolean
@@ -39,6 +40,9 @@ interface AppState {
 
   init(): Promise<void>
   setScreen(s: Screen): void
+  settingsTopic: SettingsTopic
+  setSettingsTopic(t: SettingsTopic): void
+  openSettings(t?: SettingsTopic): void
   openChampion(key: string, lane?: Lane | null): void
   closeChampion(): void
   upsertEntry(entry: PoolEntry): Promise<void>
@@ -133,6 +137,14 @@ export const useApp = create<AppState>((set, get) => ({
 
   setScreen(screen) {
     set({ screen })
+  },
+
+  settingsTopic: 'shortcuts',
+  setSettingsTopic(settingsTopic) {
+    set({ settingsTopic })
+  },
+  openSettings(t) {
+    set({ screen: 'settings', ...(t ? { settingsTopic: t } : {}) })
   },
 
   openChampion(key, lane = null) {

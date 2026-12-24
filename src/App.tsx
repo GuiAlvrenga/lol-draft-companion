@@ -6,6 +6,7 @@ import { DraftScreen } from './screens/DraftScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { NotesScreen } from './screens/NotesScreen'
 import { ChampionScreen } from './screens/ChampionScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
 import { useApp } from './store/appStore'
 
 export function App() {
@@ -30,6 +31,8 @@ export function App() {
           <HistoryScreen />
         ) : screen === 'champion' ? (
           <ChampionScreen />
+        ) : screen === 'settings' ? (
+          <SettingsScreen />
         ) : (
           <NotesScreen />
         )}

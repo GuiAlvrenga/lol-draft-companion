@@ -632,8 +632,18 @@ function StackGuide({ page, championId }: { page: ChampionPage; championId: stri
   const overrides = useApp((s) => s.data?.settings.stackTargets)
   const t = stackTargets(def, overrides)
   const custom = Boolean(overrides?.[def.id])
+  const openSettings = useApp((s) => s.openSettings)
   return (
-    <Card n={20} title={`Metas de ${def.unit}`} className="lg:col-span-2" right={custom ? 'com os seus ajustes' : 'ajustável nas Configurações'}>
+    <Card
+      n={20}
+      title={`Metas de ${def.unit}`}
+      className="lg:col-span-2"
+      right={
+        <button type="button" onClick={() => openSettings('goals')} className="text-gold hover:brightness-125">
+          {custom ? 'com os seus ajustes • editar' : 'ajustar nas Configurações'}
+        </button>
+      }
+    >
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_1fr]">
         <div>
           <div className="grid grid-cols-4 gap-2">
