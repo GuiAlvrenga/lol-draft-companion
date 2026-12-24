@@ -524,6 +524,7 @@ app.whenReady().then(async () => {
       onPhase(s.connected ? s.phase : null)
     },
     (session) => draft?.setSession(session),
+    log,
   )
   builds = new BuildService(
     new OtpBuilds(join(userData, 'builds'), (url) => net.fetch(url)),

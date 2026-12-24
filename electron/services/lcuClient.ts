@@ -25,6 +25,9 @@ export interface LcuCredentials {
 type Settings = { autoAccept: boolean; autoAcceptDelayMs: number; leagueInstallPath: string }
 
 const RETRY_MS = 3000
+const ACCEPT_RETRY_MS = 600
+
+type ReadyCheck = { state: string; playerResponse: string }
 const RUNE_PAGE_PREFIX = 'DRAFT'
 
 function aggregate(items: number[]): [number, number][] {
@@ -94,6 +97,7 @@ export class LcuClient {
   private timer: NodeJS.Timeout | null = null
   private stopped = false
   private accepting = false
+  private queueTimer: NodeJS.Timeout | null = null
   private region: string | null = null
   private status: LcuStatus = {
     connected: false,
@@ -112,6 +116,7 @@ export class LcuClient {
     private readonly onStatus: (s: LcuStatus) => void,
     /** Sessão da Seleção de Campeões (null quando ela termina). */
     private readonly onChampSelect: (session: unknown | null) => void = () => {},
+    private readonly log: (msg: string) => void = () => {},
   ) {}
 
   start(): void {
@@ -121,6 +126,7 @@ export class LcuClient {
 
   stop(): void {
     this.stopped = true
+    this.watchQueue(null)
     if (this.timer) clearTimeout(this.timer)
     this.ws?.close()
     this.ws = null
@@ -194,6 +200,7 @@ export class LcuClient {
       if (this.ws !== ws) return
       this.ws = null
       this.creds = null
+      this.watchQueue(null)
       this.setStatus({ connected: false, phase: null, summoner: null, latencyMs: null })
       this.onChampSelect(null)
       this.scheduleRetry()
@@ -214,13 +221,13 @@ export class LcuClient {
         summoner: summoner ? { gameName: summoner.gameName, tagLine: summoner.tagLine, profileIconId: summoner.profileIconId } : null,
         region: region?.region ?? null,
       })
+      this.watchQueue(phase)
       if (phase === 'ChampSelect') {
         const session = await this.request('GET', '/lol-champ-select/v1/session').catch(() => null)
         if (session) this.onChampSelect(session)
       }
       if (phase === 'ReadyCheck') {
-        const rc = await this.request<{ state: string; playerResponse: string }>('GET', '/lol-matchmaking/v1/ready-check').catch(() => null)
-        if (rc) this.maybeAutoAccept(rc)
+        this.maybeAutoAccept()
       }
     } catch (e) {
       this.setStatus({ error: (e as Error).message })
@@ -229,39 +236,88 @@ export class LcuClient {
 
   private handleEvent(uri: string, eventType: string, data: unknown): void {
     if (uri === '/lol-gameflow/v1/gameflow-phase') {
-      this.setStatus({ phase: (data as GameflowPhase) ?? null })
-      if (data !== 'ChampSelect') this.onChampSelect(null)
+      this.phaseChanged((data as GameflowPhase) ?? null)
     } else if (uri === '/lol-champ-select/v1/session') {
       this.onChampSelect(eventType === 'Delete' ? null : (data ?? null))
     } else if (uri === '/lol-matchmaking/v1/ready-check' && eventType !== 'Delete' && data) {
-      this.maybeAutoAccept(data as { state: string; playerResponse: string })
+      const rc = data as ReadyCheck
+      if (rc.state === 'InProgress' && rc.playerResponse === 'None') this.maybeAutoAccept()
     } else if (uri === '/lol-summoner/v1/current-summoner' && data) {
       const s = data as { gameName: string; tagLine: string; profileIconId: number }
       this.setStatus({ summoner: { gameName: s.gameName, tagLine: s.tagLine, profileIconId: s.profileIconId } })
     }
   }
 
-  /** Aceita a fila quando aparece o ready-check e o jogador ainda não respondeu. */
-  private maybeAutoAccept(rc: { state: string; playerResponse: string }): void {
-    const { autoAccept, autoAcceptDelayMs } = this.getSettings()
-    if (!autoAccept || this.accepting) return
-    if (rc.state !== 'InProgress' || rc.playerResponse !== 'None') return
-
+  /**
+   * Aceita a fila. Começa pelo evento do ready-check ou pela fase "ReadyCheck"
+   * (o que chegar primeiro) e insiste até o cliente confirmar, porque o evento
+   * pode se perder ou o cliente pode recusar a primeira tentativa.
+   */
+  private maybeAutoAccept(): void {
+    if (this.accepting || !this.getSettings().autoAccept) return
     this.accepting = true
-    setTimeout(async () => {
+    void this.acceptLoop().finally(() => (this.accepting = false))
+  }
+
+  private async acceptLoop(): Promise<void> {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const { autoAcceptDelayMs } = this.getSettings()
+    if (autoAcceptDelayMs) await sleep(autoAcceptDelayMs)
+    let posted = 0
+    let lastError = ''
+    // O ready-check dura uns 12 s.
+    for (const until = Date.now() + 14_000; Date.now() < until && !this.stopped && this.getSettings().autoAccept; await sleep(ACCEPT_RETRY_MS)) {
       try {
-        // Confere de novo: o jogador pode ter recusado/aceitado manualmente durante o atraso.
-        const now = await this.request<{ state: string; playerResponse: string }>('GET', '/lol-matchmaking/v1/ready-check')
-        if (this.getSettings().autoAccept && now.state === 'InProgress' && now.playerResponse === 'None') {
-          await this.request('POST', '/lol-matchmaking/v1/ready-check/accept')
-          this.setStatus({ lastAutoAcceptAt: Date.now() })
+        // Lê antes de cada tentativa: você pode ter recusado ou aceitado na mão.
+        const now = await this.request<ReadyCheck | null>('GET', '/lol-matchmaking/v1/ready-check')
+        if (now?.playerResponse === 'Declined') return this.log('fila: você recusou, não aceito')
+        if (now?.playerResponse === 'Accepted') {
+          if (posted) {
+            this.setStatus({ lastAutoAcceptAt: Date.now(), error: null })
+            this.log(`fila aceita (${posted} tentativa(s))`)
+          }
+          return
         }
+        if (now?.state !== 'InProgress') {
+          if (now?.state && now.state !== 'Invalid') return
+          continue
+        }
+        posted++
+        await this.request('POST', '/lol-matchmaking/v1/ready-check/accept')
       } catch (e) {
-        this.setStatus({ error: `Auto-Accept falhou: ${(e as Error).message}` })
-      } finally {
-        this.accepting = false
+        const msg = (e as Error).message
+        // 404 = o ready-check ainda não abriu ou já acabou.
+        if (msg !== lastError) this.log(`aceitar fila: ${msg}`)
+        lastError = msg
+        if (posted && this.status.phase === 'ChampSelect') break
       }
-    }, autoAcceptDelayMs)
+    }
+    if (posted && this.status.phase === 'ChampSelect') this.setStatus({ lastAutoAcceptAt: Date.now(), error: null })
+    else if (lastError) this.setStatus({ error: `Auto-Accept falhou: ${lastError}` })
+  }
+
+  /**
+   * Reserva para quando o aviso de mudança de fase não chega: com a fila rodando,
+   * pergunta a fase ao cliente a cada 1,5 s.
+   */
+  private watchQueue(phase: GameflowPhase | null): void {
+    if (this.queueTimer) clearInterval(this.queueTimer)
+    this.queueTimer = null
+    if (phase !== 'Lobby' && phase !== 'Matchmaking') return
+    this.queueTimer = setInterval(() => {
+      void this.request<GameflowPhase>('GET', '/lol-gameflow/v1/gameflow-phase')
+        .then((p) => {
+          if (p && p !== this.status.phase && this.queueTimer) this.phaseChanged(p)
+        })
+        .catch(() => undefined)
+    }, 1500)
+  }
+
+  private phaseChanged(phase: GameflowPhase | null): void {
+    this.setStatus({ phase })
+    this.watchQueue(phase)
+    if (phase === 'ReadyCheck') this.maybeAutoAccept()
+    if (phase !== 'ChampSelect') this.onChampSelect(null)
   }
 
   // -------------------------------------------------------------------------

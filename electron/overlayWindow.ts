@@ -36,6 +36,10 @@ export class OverlayWindow {
   private dragTimer: NodeJS.Timeout | null = null
   private applying = false
   private topTimer: NodeJS.Timeout | null = null
+  private cursorTimer: NodeJS.Timeout | null = null
+  /** A janela está pegando o mouse agora (senão, ele passa para o jogo). */
+  private catching = false
+  private cursorInside = false
   /** false quando outro programa já usa o atalho (o Windows não deixa registrar). */
   shortcutOk = true
   /** Lê as teclas direto (o LoL bloqueia o atalho global com o jogo em foco). */
@@ -141,6 +145,7 @@ export class OverlayWindow {
 
   private apply(): void {
     this.keepOnTop(false)
+    this.watchCursor(false)
     if (!this.visible()) {
       this.win?.hide()
       return
@@ -158,11 +163,12 @@ export class OverlayWindow {
     win.setBounds({ ...pos, ...size })
     win.webContents.setZoomFactor(scale)
     setTimeout(() => (this.applying = false), 300)
-    win.setIgnoreMouseEvents(true, { forward: true })
+    this.setCatching(false)
     win.showInactive()
     win.setAlwaysOnTop(true, 'screen-saver')
     win.moveTop()
     this.keepOnTop(true)
+    this.watchCursor(true)
     this.log(`overlay ${mode} em ${JSON.stringify(win.getBounds())}`)
   }
 
@@ -183,6 +189,35 @@ export class OverlayWindow {
   }
 
   /**
+   * Diz ao painel onde está o cursor. Sem isso ele dependia só dos movimentos
+   * que o Windows repassa: depois de abrir ou redimensionar o painel com o mouse
+   * parado em cima, a janela seguia deixando a rodinha passar para o jogo.
+   */
+  private watchCursor(on: boolean): void {
+    if (this.cursorTimer) clearInterval(this.cursorTimer)
+    this.cursorTimer = null
+    this.cursorInside = false
+    if (!on) return
+    this.cursorTimer = setInterval(() => {
+      const w = this.win
+      if (!w || w.isDestroyed() || !w.isVisible() || this.dragging) return
+      const c = screen.getCursorScreenPoint()
+      const b = w.getBounds()
+      const inside = c.x >= b.x && c.x < b.x + b.width && c.y >= b.y && c.y < b.y + b.height
+      if (!inside && !this.cursorInside && !this.catching) return
+      this.cursorInside = inside
+      const zoom = w.webContents.getZoomFactor()
+      w.webContents.send('overlay:cursor', { inside, x: (c.x - b.x) / zoom, y: (c.y - b.y) / zoom, catching: this.catching })
+    }, 80)
+  }
+
+  private setCatching(on: boolean): void {
+    this.catching = on
+    if (on) this.win?.setIgnoreMouseEvents(false)
+    else this.win?.setIgnoreMouseEvents(true, { forward: true })
+  }
+
+  /**
    * Arrastar pela alça. A janela é transparente e deixa o clique passar para o
    * jogo; a região de arrasto do Windows ("app-region: drag") não funciona
    * direito assim. Então o main segue o cursor enquanto o botão está apertado.
@@ -194,7 +229,7 @@ export class OverlayWindow {
     const start = screen.getCursorScreenPoint()
     const [wx, wy] = win.getPosition()
     this.dragging = true
-    win.setIgnoreMouseEvents(false)
+    this.setCatching(true)
     const began = Date.now()
     this.dragTimer = setInterval(() => {
       if (!this.win || this.win.isDestroyed()) return this.dragEnd(false)
@@ -223,8 +258,8 @@ export class OverlayWindow {
   /** O mouse está sobre uma área clicável do painel (no modo fantasma, nada pega o clique). */
   setInteractive(interactive: boolean): void {
     if (!this.win || this.dragging) return
-    if (interactive && !this.getSettings().overlayGhost) this.win.setIgnoreMouseEvents(false)
-    else this.win.setIgnoreMouseEvents(true, { forward: true })
+    const on = interactive && !this.getSettings().overlayGhost
+    if (on !== this.catching) this.setCatching(on)
   }
 
   /** Editar a nota precisa de teclado: ganha foco e devolve depois. */
@@ -232,7 +267,7 @@ export class OverlayWindow {
     if (!this.win) return
     this.win.setFocusable(editing)
     if (editing) {
-      this.win.setIgnoreMouseEvents(false)
+      this.setCatching(true)
       this.win.focus()
     } else {
       this.win.blur()
@@ -249,6 +284,7 @@ export class OverlayWindow {
   destroy(): void {
     this.dragEnd(false)
     this.keepOnTop(false)
+    this.watchCursor(false)
     this.unregisterShortcut()
     this.win?.destroy()
     this.win = null
