@@ -11,6 +11,7 @@ import { suggestBans } from '../electron/services/draftEngine'
 import { normalize } from '../electron/services/localStore'
 import { importMatches, toMatchRecord, type LcuGameDetail } from '../electron/services/matchImport'
 import { parseBuildVariants, type OtpBuilds } from '../electron/services/providers/otpBuilds'
+import { buyAlert } from '../electron/services/threatEngine'
 import { buildShopping, itemShopping, missingPrice, startShopping } from '../electron/services/shopping'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -60,6 +61,13 @@ describe('lista de compras', () => {
     expect(l).toMatchObject({ missing: 2200, canFinish: false, combine: 725 })
     expect(l.parts.map((p) => [p.id, p.status])).toEqual([[1037, 'first'], [1018, 'wait'], [1038, 'owned']])
     expect(itemShopping(3031, [1038, 1037, 1018], 725, sd)).toMatchObject({ missing: 725, canFinish: true })
+  })
+
+  it('o aviso da faixa usa a mesma conta, inclusive com peças de peças', () => {
+    const deep: StaticData = { ...sd, items: { ...sd.items, '9001': it_(1300, [], [1036]), '9002': it_(3000, [], [9001]) } }
+    expect(buyAlert(9002, 2650, [1036], deep)).toEqual({ itemId: 9002, full: true })
+    expect(buyAlert(9002, 950, [1036], deep)).toEqual({ itemId: 9001, full: false })
+    expect(buyAlert(9002, 100, [1036], deep)).toBeNull()
   })
 
   it('começo da partida conta as poções e some depois de comprar', () => {
