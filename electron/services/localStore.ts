@@ -13,7 +13,10 @@ import {
   type PoolEntry,
   type Settings,
   type StoreData,
+  type WeeklyGoal,
+  type WeeklyGoalId,
 } from '../../shared/types'
+import { GOAL_IDS } from '../../shared/goal'
 
 /**
  * Persistência local simples em JSON (userData/store.json).
@@ -135,6 +138,11 @@ export class LocalStore {
     this.save()
   }
 
+  setGoal(goal: Pick<WeeklyGoal, 'id' | 'target'> | null): void {
+    this.data = { ...this.data, goal: goal ? normalizeGoal({ ...goal, since: Date.now() }) : null }
+    this.save()
+  }
+
   setStyle(championKey: string, style: BuildStyleId | null): void {
     const styles = { ...this.data.styles }
     if (style) styles[championKey] = style
@@ -150,6 +158,12 @@ export class LocalStore {
     this.data = { ...this.data, matchupNotes: notes }
     this.save()
   }
+}
+
+function normalizeGoal(raw: unknown): WeeklyGoal | null {
+  const g = raw as Partial<WeeklyGoal> | null | undefined
+  if (!g || !GOAL_IDS.includes(g.id as WeeklyGoalId) || !Number.isFinite(Number(g.target)) || !(Number(g.since) > 0)) return null
+  return { id: g.id as WeeklyGoalId, target: Number(g.target), since: Number(g.since) }
 }
 
 const STYLE_IDS: BuildStyleId[] = ['ap', 'tank', 'lethality', 'crit', 'onhit', 'fighter']
@@ -234,6 +248,7 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     importSince: Number(raw.importSince) || 0,
     styles,
     championNotes,
+    goal: normalizeGoal(raw.goal),
   }
 }
 

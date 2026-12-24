@@ -1,3 +1,4 @@
+import { patchLabel } from '../../shared/patch'
 import { Download, Ghost, Gamepad2, LayoutTemplate, Minus, Square, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { GameStatus, UpdateStatus } from '../../shared/types'
@@ -15,7 +16,7 @@ const TABS: { id: Screen; label: string }[] = [
 export function TopBar() {
   const { screen, setScreen, lcu, dataStatus, draft, data, updateSettings } = useApp()
   const connected = Boolean(lcu?.connected)
-  const patch = dataStatus?.version ? dataStatus.version.split('.').slice(0, 2).join('.') : '—'
+  const patch = dataStatus?.version ? patchLabel(dataStatus.version) : '—'
 
   return (
     <header className="drag relative flex h-14 shrink-0 items-center gap-6 border-b border-border bg-base px-5">

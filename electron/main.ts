@@ -2,7 +2,7 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, pr
 import { spawn } from 'node:child_process'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { BuildStyleId, DraftState, GameflowPhase, Lane, OverlayState, PoolEntry, Settings, SystemStatus } from '../shared/types'
+import type { BuildStyleId, DraftState, GameflowPhase, Lane, MatchRecord, OverlayState, PoolEntry, Settings, SystemStatus, WeeklyGoal } from '../shared/types'
 import { modeFromMap, type RankSnapshot } from '../shared/types'
 import { mergeMatches } from '../shared/personal'
 import { lpDelta } from '../shared/rank'
@@ -14,7 +14,10 @@ import { DraftService } from './services/draftService'
 import { LcuClient } from './services/lcuClient'
 import { LiveClientApi } from './services/liveClientApi'
 import { LocalStore } from './services/localStore'
+import { MatchDetails } from './services/matchDetail'
 import { importMatches } from './services/matchImport'
+import { PatchChanges } from './services/patchChanges'
+import { ReplayApi, ReplayService } from './services/replay'
 import { loadingGameData, OverlayService } from './services/overlayService'
 import { lolalyticsSlug, MatchupStats } from './services/providers/matchupStats'
 import { buildChampionPage, mainLane } from './services/championPage'
@@ -40,6 +43,9 @@ let lastChampionCount = 0
 let lastShortcut = ''
 let updater: Updater
 let win: WinSystem
+let matchDetails: MatchDetails
+let replay: ReplayService
+let patchChanges: PatchChanges
 let tray: Tray | null = null
 let quitting = false
 let trayHintShown = false
@@ -56,6 +62,8 @@ const fromTask = process.argv.includes(FROM_TASK_ARG)
 const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
 /** Fases do cliente em que a partida já começou (inclui a tela de carregamento). */
 const GAME_PHASES = new Set<GameflowPhase>(['GameStart', 'InProgress', 'Reconnect'])
+/** Fila, Seleção e partida: hora em que o app não abre replay. */
+const REPLAY_BUSY = new Set<GameflowPhase>(['Matchmaking', 'ReadyCheck', 'ChampSelect', ...GAME_PHASES])
 
 // Só uma instância (o atalho global e a conexão com o cliente não podem duplicar).
 const gotLock = app.requestSingleInstanceLock()
@@ -243,8 +251,8 @@ async function importHistory(): Promise<void> {
       list: () => lcu.getRecentGames(),
       detail: (id) => lcu.getGameDetail(id),
       dist,
-      // Partidas lidas antes da 1.5 não têm itens nem dupla: são lidas de novo uma vez.
-      known: new Set(imported.filter((r) => Array.isArray(r.items)).map((r) => r.gameId ?? 0)),
+      // Partidas lidas antes da 1.6 não têm dano nem visão: são lidas de novo uma vez.
+      known: new Set(imported.filter((r) => r.vision !== undefined).map((r) => r.gameId ?? 0)),
       since: importSince,
     })
     store.addImported(recs)
@@ -254,6 +262,30 @@ async function importHistory(): Promise<void> {
   } finally {
     importing = false
   }
+}
+
+/** O cliente leva um tempo para ter a partida que acabou: tenta em 20 s, 1 min e 3 min. */
+function importAfterMatch(at: number): void {
+  const have = () => store.get().imported.some((r) => Math.abs(r.at - at) < 10 * 60_000)
+  for (const ms of [20_000, 60_000, 180_000]) setTimeout(() => void (!have() && importHistory()), ms)
+}
+
+/** Itens que você usa: os das últimas 30 partidas e os das builds favoritas. */
+function myItems(): number[] {
+  const { history, imported, favorites } = store.get()
+  const played = mergeMatches(history, imported).slice(0, 30).flatMap((m) => m.items ?? [])
+  const favs = Object.values(favorites).flatMap((f) => [...(f.build.coreItems ?? []), ...(f.build.boots ? [f.build.boots].flat() : [])])
+  return [...new Set([...played, ...favs])].filter((id) => Number.isInteger(id) && id > 0)
+}
+
+async function patchReport() {
+  const version = dataDragon.getStatus().version
+  if (!version) return null
+  const pool = new Set(store.get().pool.map((e) => e.championKey))
+  return patchChanges.report(version, dataDragon.getChampions().filter((c) => pool.has(c.key)), myItems()).catch((e: Error) => {
+    log(`mudanças do patch: ${e.message}`)
+    return null
+  })
 }
 
 /** Depois da partida o PDL demora um pouco para atualizar: confere a cada 10 s por até 3 min. */
@@ -395,6 +427,14 @@ function registerIpc(): void {
     await builds.chooseStyle(id)
   })
   ipcMain.handle('overlay:toggleSwap', (_e, itemId: number) => overlay.toggleSwap(Number(itemId)))
+  ipcMain.handle('store:setGoal', (_e, goal: Pick<WeeklyGoal, 'id' | 'target'> | null) => store.setGoal(goal))
+  ipcMain.handle('match:getDetail', (_e, r: Pick<MatchRecord, 'gameId' | 'championKey' | 'enemyKey' | 'win'>) =>
+    matchDetails.get(Number(r?.gameId), { championKey: String(r?.championKey), enemyKey: r?.enemyKey ? String(r.enemyKey) : null, win: r?.win ?? null }),
+  )
+  ipcMain.handle('match:openReplay', (_e, gameId: number, second: number) => replay.open(Number(gameId), Number(second) || 0))
+  ipcMain.handle('match:replayApiEnabled', () => replay.isEnabled())
+  ipcMain.handle('match:enableReplayApi', () => replay.enable())
+  ipcMain.handle('data:getPatchReport', () => patchReport())
   ipcMain.handle('store:clearHistory', () => store.clearHistory())
   ipcMain.handle('store:setChampionNote', (_e, key: string, text: string) => store.setChampionNote(String(key), String(text ?? '')))
   ipcMain.handle('store:setMatchStacks', (_e, at: number, stacks: number | null) => store.setMatchStacks(Number(at), stacks === null ? null : Number(stacks)))
@@ -526,6 +566,16 @@ app.whenReady().then(async () => {
     (session) => draft?.setSession(session),
     log,
   )
+  matchDetails = new MatchDetails(join(userData, 'matches'), (id) => lcu.getGameDetail(id), (id) => lcu.getGameTimeline(id), log)
+  replay = new ReplayService({
+    request: (method, path, body) => lcu.request(method, path, body),
+    api: new ReplayApi(),
+    installPath: () => store.settings.leagueInstallPath,
+    busy: () => inGameNow || (lastPhase !== null && REPLAY_BUSY.has(lastPhase)),
+    onStatus: (s) => send('match:replay', s),
+    log,
+  })
+  patchChanges = new PatchChanges(join(userData, 'patch'), (url) => net.fetch(url))
   builds = new BuildService(
     new OtpBuilds(join(userData, 'builds'), (url) => net.fetch(url)),
     lcu,
@@ -564,8 +614,10 @@ app.whenReady().then(async () => {
     log,
     () => overlay.cyclePlayer(1),
   )
+  const liveApi = new LiveClientApi()
   overlay = new OverlayService(
-    new LiveClientApi(),
+    // Assistindo a um replay ou espectando: não é partida sua, então nada de overlay nem histórico.
+    { allGameData: async () => (lastPhase === 'WatchInProgress' ? null : liveApi.allGameData()) },
     matchupStats,
     builds,
     () => dataDragon.getChampions(),
@@ -604,6 +656,7 @@ app.whenReady().then(async () => {
         store.addHistory(full)
         send('game:ended', full)
         if (snap) trackLp(full.at, snap)
+        importAfterMatch(full.at)
       },
     },
   )

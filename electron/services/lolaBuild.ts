@@ -100,12 +100,12 @@ export function aramPlayers(page: LolaBuildPage | null, sd: StaticData | null): 
   return out
 }
 
-/** Arena: o conjunto de itens mais usado e o que mais tira 1º lugar (com amostra mínima). */
+/** Arena: os conjuntos de itens mais usados. A Riot proíbe mostrar taxa de vitória de itens da Arena, então ela nem sai daqui. */
 export function arenaPlayers(arena: ArenaSets | null): OtpPlayer[] {
   if (!arena?.sets.length) return []
   const toBuild = (s: ArenaSets['sets'][number]): OtpBuild => ({
     games: s.games,
-    winRate: s.games ? Math.round((s.wins / s.games) * 1000) / 10 : null,
+    winRate: null,
     runes: null,
     spells: null,
     startItems: [],
@@ -115,11 +115,9 @@ export function arenaPlayers(arena: ArenaSets | null): OtpPlayer[] {
     skillPriority: [],
     skillOrder: [],
   })
-  const popular = arena.sets[0]
-  const out = [aggregatePlayer('arena-pick', 'Mais popular', 'Mais popular', 'Arena', toBuild(popular))]
-  const minGames = Math.max(30, Math.round(popular.games * 0.1))
-  const best = arena.sets.filter((s) => s.games >= minGames && s !== popular).sort((a, b) => b.wins / b.games - a.wins / a.games)[0]
-  if (best && best.wins / best.games > popular.wins / Math.max(1, popular.games)) out.push(aggregatePlayer('arena-win', 'Maior WR', 'Mais 1º lugares', 'Arena', toBuild(best)))
+  const [first, second] = [...arena.sets].sort((a, b) => b.games - a.games)
+  const out = [aggregatePlayer('arena-pick', 'Mais popular', 'Mais popular', 'Arena', toBuild(first))]
+  if (second) out.push(aggregatePlayer('arena-second', 'Mais popular', '2ª mais usada', 'Arena', toBuild(second)))
   return out
 }
 

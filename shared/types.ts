@@ -235,6 +235,8 @@ export interface StoreData {
   styles: Record<string, BuildStyleId>
   /** Notas gerais por campeão (chave do campeão). */
   championNotes: Record<string, string>
+  /** Meta da semana (null = nenhuma). */
+  goal: WeeklyGoal | null
 }
 
 export interface FavoriteBuild {
@@ -284,6 +286,61 @@ export interface MatchRecord {
   gold?: number | null
   /** Acúmulos no fim da partida, digitados por você (campeões de stack). */
   stacks?: number | null
+  /** Dano a campeões e a sua parte do dano do time (0 a 1); null se o cliente não informou. */
+  damage?: number | null
+  damageShare?: number | null
+  /** Participação nos abates do time (0 a 1). */
+  killShare?: number | null
+  /** Placar de visão. */
+  vision?: number | null
+}
+
+/** Raio-X da partida, do minuto a minuto do cliente. */
+export interface MatchDetail {
+  gameId: number
+  /** Ouro total em cada minuto (o seu e o do oponente de rota). */
+  gold: { min: number; me: number; enemy: number | null }[]
+  /** Suas mortes: segundo da partida, campeão que matou (null = torre ou monstro) e quantos ajudaram. */
+  deaths: { t: number; killerKey: string | null; helpers: number }[]
+}
+
+export interface ReplayStatus {
+  gameId: number | null
+  step: 'idle' | 'preparing' | 'loading' | 'done' | 'manual' | 'error'
+  message: string | null
+}
+
+export type WeeklyGoalId = 'deaths10' | 'cs' | 'lane' | 'lead' | 'deaths'
+
+export interface WeeklyGoal {
+  id: WeeklyGoalId
+  target: number
+  /** Quando começou: conta as partidas dos 7 dias seguintes. */
+  since: number
+}
+
+export interface PatchChange {
+  label: string
+  before: string | null
+  after: string | null
+  tone: 'buff' | 'nerf' | 'neutral'
+}
+
+export interface PatchEntry {
+  key: string
+  name: string
+  image: string
+  changes: PatchChange[]
+}
+
+/** O que mudou no patch para a sua pool e os seus itens. */
+export interface PatchReport {
+  version: string
+  /** Número do patch como a Riot escreve (ex.: 26.24). */
+  label: string
+  previous: string
+  champions: PatchEntry[]
+  items: PatchEntry[]
 }
 
 /** O seu desempenho contra um campeão na rota. */
@@ -325,6 +382,7 @@ export type GameflowPhase =
   | 'GameStart'
   | 'FailedToLaunch'
   | 'InProgress'
+  | 'WatchInProgress'
   | 'Reconnect'
   | 'WaitingForStats'
   | 'PreEndOfGame'
@@ -761,7 +819,7 @@ export interface OverlayState {
   resists: { armor: { name: string; count: number }[]; mr: { name: string; count: number }[]; tip: string | null } | null
   objectives: { ally: ObjectiveCount; enemy: ObjectiveCount } | null
   /** Próximos objetivos (nascimento em segundos de jogo; já nasceu se gameTime >= spawnAt). */
-  upcoming?: { id: 'dragon' | 'elder' | 'grubs' | 'herald' | 'baron'; label: string; spawnAt: number }[] | null
+  upcoming?: { id: 'dragon' | 'elder' | 'grubs' | 'herald' | 'baron' | `inhib-${string}`; label: string; spawnAt: number }[] | null
   /** Modo da partida (ARAM e Arena escondem o que é de rota e de objetivos). */
   mode?: GameMode
   /** Plano da lane contra o oponente (Summoner's Rift). */
@@ -858,6 +916,8 @@ export interface CompanionApi {
     setChampionNote(championKey: string, text: string): Promise<void>
     /** Acúmulos no fim de uma partida (campeões de stack). null apaga. */
     setMatchStacks(at: number, stacks: number | null): Promise<void>
+    /** Começa uma meta da semana (null tira). */
+    setGoal(goal: Pick<WeeklyGoal, 'id' | 'target'> | null): Promise<void>
     onChange(cb: (data: StoreData) => void): () => void
   }
   lcu: {
@@ -912,6 +972,16 @@ export interface CompanionApi {
     /** A partida acabou e foi registrada no histórico. */
     onMatchEnded(cb: (rec: MatchRecord) => void): () => void
   }
+  match: {
+    /** Ouro por minuto e mortes; null se o cliente não tem (fechado ou partida antiga). */
+    getDetail(rec: Pick<MatchRecord, 'gameId' | 'championKey' | 'enemyKey' | 'win'>): Promise<MatchDetail | null>
+    /** Abre o replay um pouco antes deste segundo da partida. */
+    openReplay(gameId: number, second: number): Promise<ReplayStatus>
+    onReplay(cb: (s: ReplayStatus) => void): () => void
+    /** O jogo já deixa o app pular para o minuto? null = game.cfg não encontrado. */
+    replayApiEnabled(): Promise<boolean | null>
+    enableReplayApi(): Promise<{ ok: boolean; error: string | null }>
+  }
   stats: {
     /** WR de referência (ajustado) de cada campeão da pool na sua rota principal. */
     getPoolReference(): Promise<Record<string, { lane: Lane; wr: number; games: number }>>
@@ -936,6 +1006,8 @@ export interface CompanionApi {
     restart(): Promise<void>
   }
   data: {
+    /** Mudanças do patch para a pool e os itens que você usa. */
+    getPatchReport(): Promise<PatchReport | null>
     getStatus(): Promise<DataStatus>
     onStatus(cb: (status: DataStatus) => void): () => void
     getChampions(): Promise<ChampionSummary[]>

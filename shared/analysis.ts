@@ -1,10 +1,12 @@
-import type { MatchRecord } from './types'
+import type { MatchRecord, WeeklyGoal } from './types'
 
 /** Análise escrita da partida: compara com a sua própria média e escolhe um foco. */
 
 export interface AnalysisPoint {
   title: string
   detail: string
+  /** O mesmo foco como meta da semana. */
+  goal?: Pick<WeeklyGoal, 'id' | 'target'>
 }
 
 export interface MatchAnalysis {
@@ -121,18 +123,20 @@ function focusFor(rec: MatchRecord, bad: Fact[], history: MatchRecord[], csTarge
   const ids = new Set(bad.map((f) => f.id))
   if (ids.has('deaths'))
     return {
+      goal: { id: 'deaths10', target: 1 },
       title: 'No máximo 1 morte até os 10 min',
       detail: whenMet(history, (h) => typeof h.deaths10 === 'number', (h) => h.deaths10! <= 1) ?? 'jogue a lane mais recuado quando não souber onde está o jungler',
     }
-  if (ids.has('swing')) return { title: 'Segurar a vantagem depois da lane', detail: 'com ouro na frente, lute junto do time e perto dos objetivos' }
-  if (ids.has('lane')) return { title: 'Sair da lane empatado', detail: 'farme primeiro e evite trocas longas até o seu primeiro item' }
+  if (ids.has('swing')) return { goal: { id: 'lead', target: 0 }, title: 'Segurar a vantagem depois da lane', detail: 'com ouro na frente, lute junto do time e perto dos objetivos' }
+  if (ids.has('lane')) return { goal: { id: 'lane', target: -299 }, title: 'Sair da lane empatado', detail: 'farme primeiro e evite trocas longas até o seu primeiro item' }
   if (ids.has('cs')) {
     const t = Math.min(csTarget, Math.ceil((csPerMin(rec) + 0.5) * 2) / 2)
     return {
+      goal: { id: 'cs', target: t },
       title: `Chegar a ${n1(t)} CS/min`,
       detail: whenMet(history, (h) => h.lane !== 'UTILITY', (h) => csPerMin(h) >= t) ?? `são uns ${Math.max(5, Math.round((t - csPerMin(rec)) * 10))} de CS a mais a cada 10 min`,
     }
   }
-  if (ids.has('kda')) return { title: 'Morrer menos nas lutas', detail: 'espere o inimigo gastar o controle antes de entrar' }
+  if (ids.has('kda')) return { goal: { id: 'deaths', target: Math.max(1, Math.min(rec.deaths - 1, Math.round(avgOf(baseline(rec, history).list, (h) => h.deaths) ?? 4))) }, title: 'Morrer menos nas lutas', detail: 'espere o inimigo gastar o controle antes de entrar' }
   return null
 }

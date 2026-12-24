@@ -3,6 +3,7 @@ import { useMemo, useState, type DragEvent } from 'react'
 import { LANES, TIERS, type Lane, type PoolEntry, type Tier } from '../../shared/types'
 import { AddChampionModal } from '../components/AddChampionModal'
 import { ChampionCard } from '../components/ChampionCard'
+import { PatchCard } from '../components/PatchCard'
 import { LaneIcon } from '../components/LaneIcon'
 import { useApp } from '../store/appStore'
 
@@ -51,6 +52,8 @@ export function HubScreen() {
             </button>
           </div>
         </div>
+
+        <PatchCard />
 
         <div className="space-y-4">
           {TIERS.map((t) => {

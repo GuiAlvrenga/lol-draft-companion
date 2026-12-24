@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayCursor, OverlayState, StoreData, SystemStatus, UpdateStatus } from '../shared/types'
+import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayCursor, OverlayState, ReplayStatus, StoreData, SystemStatus, UpdateStatus } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -21,6 +21,7 @@ const api: CompanionApi = {
     clearHistory: () => ipcRenderer.invoke('store:clearHistory'),
     setChampionNote: (key, text) => ipcRenderer.invoke('store:setChampionNote', key, text),
     setMatchStacks: (at, stacks) => ipcRenderer.invoke('store:setMatchStacks', at, stacks),
+    setGoal: (goal) => ipcRenderer.invoke('store:setGoal', goal),
     onChange: (cb) => subscribe<StoreData>('store:changed', cb),
   },
   lcu: {
@@ -63,6 +64,13 @@ const api: CompanionApi = {
     onGameStatus: (cb) => subscribe<GameStatus>('game:status', cb),
     onMatchEnded: (cb) => subscribe<MatchRecord>('game:ended', cb),
   },
+  match: {
+    getDetail: (rec) => ipcRenderer.invoke('match:getDetail', rec),
+    openReplay: (gameId, second) => ipcRenderer.invoke('match:openReplay', gameId, second),
+    onReplay: (cb) => subscribe<ReplayStatus>('match:replay', cb),
+    replayApiEnabled: () => ipcRenderer.invoke('match:replayApiEnabled'),
+    enableReplayApi: () => ipcRenderer.invoke('match:enableReplayApi'),
+  },
   stats: {
     getPoolReference: () => ipcRenderer.invoke('stats:getPoolReference'),
   },
@@ -82,6 +90,7 @@ const api: CompanionApi = {
     restart: () => ipcRenderer.invoke('updates:restart'),
   },
   data: {
+    getPatchReport: () => ipcRenderer.invoke('data:getPatchReport'),
     getStatus: () => ipcRenderer.invoke('data:getStatus'),
     onStatus: (cb) => subscribe<DataStatus>('data:status', cb),
     getChampions: () => ipcRenderer.invoke('data:getChampions'),

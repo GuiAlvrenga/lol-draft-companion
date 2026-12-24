@@ -31,7 +31,7 @@ import { DEFAULT_SETTINGS } from '../../shared/types'
 import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { LanePlanCard } from '../components/LanePlanCard'
 import { championIcon } from '../lib/dd'
-import { laneLabel, verdictLabel } from '../lib/format'
+import { clock, laneLabel, verdictLabel } from '../lib/format'
 import { formatMinute } from '../../shared/stackTargets'
 import type { OverlayChampGuide } from '../../shared/types'
 
@@ -829,11 +829,6 @@ function EnemyAdc({
   )
 }
 
-function clock(sec: number): string {
-  const s = Math.max(0, Math.round(sec))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-}
-
 /** "Dragão em 1:20" ou "Dragão VIVO" (o mesmo tempo que o placar do jogo mostra). */
 function ObjectiveTimer({ o, gameTime, boxed = false }: { o: NonNullable<OverlayState['upcoming']>[number]; gameTime: number; boxed?: boolean }) {
   const left = o.spawnAt - gameTime
@@ -1002,9 +997,9 @@ function BotDuoLive({ duo, champs, sd }: { duo: NonNullable<OverlayState['botDuo
   const tone = diff > 0 ? 'text-positive' : diff < 0 ? 'text-negative' : 'text-gold'
   const tip =
     diff >= 600
-      ? `Dupla ${shortGold(diff)} na frente em itens: bom momento para pressionar a torre ou o dragão.`
+      ? `Dupla ${shortGold(diff)} na frente em itens.`
       : diff <= -600
-        ? `Dupla ${shortGold(-diff)} atrás em itens: jogue perto da torre e espere o jungle.`
+        ? `Dupla ${shortGold(-diff)} atrás em itens.`
         : 'Duplas equilibradas em itens.'
   return (
     <Section icon={<Swords size={13} />} title="Bot 2v2 ao vivo">

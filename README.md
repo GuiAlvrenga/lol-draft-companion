@@ -45,6 +45,17 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.6.0
+
+- **Rever suas mortes** (Histórico): lista de cada morte com o minuto e o campeão. Um clique abre o replay 20 s antes, pela Replay API oficial da Riot. Para pular sozinho, clique em **Ativar** uma vez: o app põe `EnableReplayApi=1` no `game.cfg` e guarda uma cópia do arquivo. Nunca abre na fila nem em partida.
+- **Raio-X da partida** (Histórico): ouro minuto a minuto contra o oponente de rota, dano, participação em abates e visão, comparados com a sua média.
+- **Meta da semana** (Histórico): escolha um foco e o app confere em cada partida, por 7 dias.
+- **O que mudou no patch** (Hub): só os campeões da sua pool e os itens que você usa.
+- **Volta do inibidor** (overlay): entra nos próximos objetivos.
+- **Regras da Riot**: a taxa de vitória dos itens da Arena saiu, porque a Riot não permite. As builds da Arena agora são as mais usadas. O overlay também deixou de dizer quando pressionar: mostra só a diferença de ouro da dupla.
+- O número do patch agora aparece como nas notas da Riot (26.24).
+- Correção: assistir a um replay não abre mais o overlay nem entra no histórico.
+
 ## Novidades da 1.5.3
 
 - **Rolagem do overlay**: a rodinha e a barra funcionam mesmo quando o painel abre ou muda com o mouse já em cima dele. A barra ficou mais larga, para arrastar.

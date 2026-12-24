@@ -20,9 +20,10 @@ export class LiveClientApi {
         res.on('end', () => {
           if (res.statusCode !== 200) return resolve(null)
           try {
-            const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as LiveGameData & { errorCode?: string }
+            const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as LiveGameData & { errorCode?: string; activePlayer?: { error?: string } }
             // Na tela de carregamento a API responde com erro ou sem jogadores.
-            resolve(data.errorCode || !data.allPlayers?.length ? null : data)
+            // Em replay e espectador não existe jogador ativo: não é partida sua.
+            resolve(data.errorCode || data.activePlayer?.error || !data.allPlayers?.length ? null : data)
           } catch {
             resolve(null)
           }

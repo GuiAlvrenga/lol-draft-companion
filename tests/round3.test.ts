@@ -78,7 +78,7 @@ describe('builds do Lolalytics', () => {
     expect(matchupPlayer({ ...matchup, n: 10 }, 'Syndra', sd)).toBeNull()
   })
 
-  it('Arena: mais usada e a que mais tira 1º lugar', () => {
+  it('Arena: as mais usadas, sem taxa de vitória (regra da Riot)', () => {
     const list = arenaPlayers({
       sets: [
         { items: [223006, 223115, 223089, 220007], games: 278, wins: 29 },
@@ -86,9 +86,9 @@ describe('builds do Lolalytics', () => {
         { items: [220004, 220004], games: 10, wins: 9 },
       ],
     })
-    expect(list.map((p) => p.kind)).toEqual(['Mais popular', 'Maior WR'])
+    expect(list.map((p) => p.kind)).toEqual(['Mais popular', 'Mais popular'])
     expect(list[1].build?.coreItems).toEqual([223006, 223115, 223089, 223135])
-    expect(list[1].build?.winRate).toBe(35.8)
+    expect(list.every((p) => p.build?.winRate === null && p.winRate === 0)).toBe(true)
   })
 })
 
