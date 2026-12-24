@@ -77,8 +77,12 @@ export function OverlayApp() {
 
     // Click-through: só "pega" o mouse sobre botões e campos do painel.
     let interactive = false
+    // Botão apertado (ex.: arrastando a barra de rolagem): não solta o mouse no meio.
+    let pressed = false
+    const onDown = () => (pressed = true)
     const onMove = (e: MouseEvent) => {
-      const over = !!(e.target as HTMLElement | null)?.closest?.('[data-interactive]')
+      pressed = e.buttons !== 0
+      const over = pressed ? interactive : !!(e.target as HTMLElement | null)?.closest?.('[data-interactive]')
       if (over !== interactive) {
         interactive = over
         api.overlay.setInteractive(over)
@@ -86,16 +90,28 @@ export function OverlayApp() {
     }
     // Saiu da janela: devolve o clique para o jogo.
     const onLeave = () => {
+      pressed = false
       if (interactive) {
         interactive = false
         api.overlay.setInteractive(false)
       }
     }
+    // O main também informa o cursor: cobre o painel que abriu ou mudou com o mouse parado em cima.
+    const offCursor = api.overlay.onCursor((c) => {
+      if (!c.inside) pressed = false
+      if (pressed) return
+      const over = c.inside && !!document.elementFromPoint(c.x, c.y)?.closest('[data-interactive]')
+      interactive = over
+      if (over !== c.catching) api.overlay.setInteractive(over)
+    })
+    window.addEventListener('mousedown', onDown)
     window.addEventListener('mousemove', onMove)
     document.documentElement.addEventListener('mouseleave', onLeave)
     return () => {
       offState()
       offStore()
+      offCursor()
+      window.removeEventListener('mousedown', onDown)
       window.removeEventListener('mousemove', onMove)
       document.documentElement.removeEventListener('mouseleave', onLeave)
     }

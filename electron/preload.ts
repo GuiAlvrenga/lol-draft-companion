@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayState, StoreData, SystemStatus, UpdateStatus } from '../shared/types'
+import type { ChampionBuilds, CompanionApi, GameStatus, DataStatus, DraftState, LcuStatus, MatchRecord, OverlayCursor, OverlayState, StoreData, SystemStatus, UpdateStatus } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, payload: T) => cb(payload)
@@ -50,6 +50,7 @@ const api: CompanionApi = {
     toggleSwap: (itemId) => ipcRenderer.invoke('overlay:toggleSwap', itemId),
     hide: () => ipcRenderer.invoke('overlay:hide'),
     setInteractive: (interactive) => ipcRenderer.send('overlay:interactive', interactive),
+    onCursor: (cb) => subscribe<OverlayCursor>('overlay:cursor', cb),
     dragStart: () => ipcRenderer.send('overlay:dragStart'),
     dragEnd: () => ipcRenderer.send('overlay:dragEnd'),
     setEditing: (editing) => ipcRenderer.send('overlay:editing', editing),

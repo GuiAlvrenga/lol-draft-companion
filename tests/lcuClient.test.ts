@@ -23,42 +23,71 @@ describe('parseCommandLine', () => {
 })
 
 describe('Auto-Accept', () => {
-  function setup(settings: { autoAccept: boolean; autoAcceptDelayMs: number }, current = { state: 'InProgress', playerResponse: 'None' }) {
-    const client = new LcuClient(() => ({ ...settings, leagueInstallPath: '' }), () => {})
+  /** Cliente falso: guarda a resposta e pode falhar nas primeiras tentativas de aceitar. */
+  function setup(settings: { autoAccept: boolean; autoAcceptDelayMs: number }, opts: { response?: string; failPosts?: number } = {}) {
+    const logs: string[] = []
+    const client = new LcuClient(() => ({ ...settings, leagueInstallPath: '' }), () => {}, () => {}, (m) => logs.push(m))
     const calls: string[] = []
+    const rc = { state: 'InProgress', playerResponse: opts.response ?? 'None' }
+    let fails = opts.failPosts ?? 0
     client.request = vi.fn(async (method: string, path: string) => {
       calls.push(`${method} ${path}`)
-      return (method === 'GET' ? current : undefined) as never
+      if (method === 'POST') {
+        if (fails-- > 0) throw new Error('LCU 500')
+        rc.playerResponse = 'Accepted'
+        return undefined as never
+      }
+      return { ...rc } as never
     }) as typeof client.request
-    const event = (data: unknown) => (client as any).handleEvent('/lol-matchmaking/v1/ready-check', 'Update', data)
-    return { client, calls, event }
+    const fire = (uri: string, data: unknown) => (client as unknown as { handleEvent(u: string, t: string, d: unknown): void }).handleEvent(uri, 'Update', data)
+    const event = (data: unknown) => fire('/lol-matchmaking/v1/ready-check', data)
+    const phase = (p: string) => fire('/lol-gameflow/v1/gameflow-phase', p)
+    const posts = () => calls.filter((c) => c === 'POST /lol-matchmaking/v1/ready-check/accept').length
+    return { client, calls, event, phase, posts, logs }
   }
+  const pending = { state: 'InProgress', playerResponse: 'None' }
 
-  it('aceita quando o ready-check aparece', async () => {
-    const { client, calls, event } = setup({ autoAccept: true, autoAcceptDelayMs: 0 })
-    event({ state: 'InProgress', playerResponse: 'None' })
-    await vi.waitFor(() => expect(calls).toContain('POST /lol-matchmaking/v1/ready-check/accept'))
-    expect(client.getStatus().lastAutoAcceptAt).toBeTypeOf('number')
+  it('aceita quando o ready-check aparece e confirma com o cliente', async () => {
+    const { client, event, posts } = setup({ autoAccept: true, autoAcceptDelayMs: 0 })
+    event(pending)
+    await vi.waitFor(() => expect(client.getStatus().lastAutoAcceptAt).toBeTypeOf('number'), { timeout: 3000 })
+    expect(posts()).toBe(1)
+  })
+
+  it('aceita só pela mudança de fase, mesmo sem o evento do ready-check', async () => {
+    const { phase, posts } = setup({ autoAccept: true, autoAcceptDelayMs: 0 })
+    phase('ReadyCheck')
+    await vi.waitFor(() => expect(posts()).toBe(1))
+  })
+
+  it('tenta de novo quando o cliente recusa a primeira tentativa', async () => {
+    const { client, event, posts } = setup({ autoAccept: true, autoAcceptDelayMs: 0 }, { failPosts: 1 })
+    event(pending)
+    await vi.waitFor(() => expect(client.getStatus().lastAutoAcceptAt).toBeTypeOf('number'), { timeout: 4000 })
+    expect(posts()).toBe(2)
   })
 
   it('não aceita com o toggle desligado', async () => {
-    const { calls, event } = setup({ autoAccept: false, autoAcceptDelayMs: 0 })
-    event({ state: 'InProgress', playerResponse: 'None' })
+    const { calls, event, phase } = setup({ autoAccept: false, autoAcceptDelayMs: 0 })
+    event(pending)
+    phase('ReadyCheck')
     await new Promise((r) => setTimeout(r, 20))
     expect(calls).toEqual([])
   })
 
   it('não aceita se o jogador já recusou durante o atraso', async () => {
-    const { calls, event } = setup({ autoAccept: true, autoAcceptDelayMs: 10 }, { state: 'InProgress', playerResponse: 'Declined' })
-    event({ state: 'InProgress', playerResponse: 'None' })
+    const { calls, event } = setup({ autoAccept: true, autoAcceptDelayMs: 10 }, { response: 'Declined' })
+    event(pending)
     await new Promise((r) => setTimeout(r, 40))
     expect(calls).toEqual(['GET /lol-matchmaking/v1/ready-check'])
   })
 
   it('aceita só uma vez para eventos repetidos', async () => {
-    const { calls, event } = setup({ autoAccept: true, autoAcceptDelayMs: 5 })
-    event({ state: 'InProgress', playerResponse: 'None' })
-    event({ state: 'InProgress', playerResponse: 'None' })
-    await vi.waitFor(() => expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1))
+    const { event, phase, posts } = setup({ autoAccept: true, autoAcceptDelayMs: 5 })
+    event(pending)
+    event(pending)
+    phase('ReadyCheck')
+    await new Promise((r) => setTimeout(r, 900))
+    expect(posts()).toBe(1)
   })
 })

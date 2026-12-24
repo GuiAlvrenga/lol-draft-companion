@@ -777,6 +777,15 @@ export interface OverlayState {
   profileActive: boolean
 }
 
+/** Cursor em relação à janela do overlay (em pixels da página). */
+export interface OverlayCursor {
+  inside: boolean
+  x: number
+  y: number
+  /** A janela está pegando o mouse agora. */
+  catching: boolean
+}
+
 export interface LaneSide {
   championKey: string
   level: number
@@ -883,6 +892,8 @@ export interface CompanionApi {
     toggleSwap(itemId: number): Promise<void>
     /** O mouse entrou/saiu de uma área clicável (o resto da janela deixa o clique passar para o jogo). */
     setInteractive(interactive: boolean): void
+    /** Posição do cursor medida pelo main (alguns movimentos não chegam à janela). */
+    onCursor(cb: (c: OverlayCursor) => void): () => void
     /** Arrastar pela alça: o main segue o cursor até dragEnd. */
     dragStart(): void
     dragEnd(): void

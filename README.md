@@ -45,6 +45,11 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.5.3
+
+- **Rolagem do overlay**: a rodinha e a barra funcionam mesmo quando o painel abre ou muda com o mouse já em cima dele. A barra ficou mais larga, para arrastar.
+- **Auto-Accept**: não depende mais só do aviso do cliente. O app confere a fase da fila, tenta de novo se o cliente recusar e confirma que aceitou. Cada passo fica no `overlay.log`.
+
 ## Novidades da 1.4.1
 
 - Faixa e painel: o ícone do item fica **verde** quando o ouro já paga o item ou uma peça dele.
