@@ -89,6 +89,8 @@ export interface Settings {
   overlayPhaseLayout: boolean
   /** Avisos curtos quando um inimigo fecha um item. */
   overlayItemAlerts: boolean
+  /** Troca itens da build conforme o time inimigo (com o motivo). */
+  overlayAdaptBuild: boolean
   /** Blocos visíveis do overlay. */
   overlayBlocks: OverlayBlocks
   /** Posição salva de cada modo do overlay (canto superior esquerdo da janela). */
@@ -109,6 +111,7 @@ export interface Settings {
 
 export type OverlayBlockId =
   | 'build'
+  | 'shopping'
   | 'runes'
   | 'skills'
   | 'spike'
@@ -128,6 +131,7 @@ export type OverlayBlocks = Record<OverlayBlockId, boolean>
 
 export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
   { id: 'build', label: 'Build core e inicial' },
+  { id: 'shopping', label: 'Lista de compras' },
   { id: 'runes', label: 'Runas ativas' },
   { id: 'skills', label: 'Ordem de skills' },
   { id: 'spike', label: 'Power spike' },
@@ -146,6 +150,7 @@ export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
 
 export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
   build: true,
+  shopping: true,
   runes: true,
   skills: true,
   spike: true,
@@ -190,6 +195,7 @@ export const DEFAULT_SETTINGS: Settings = {
   overlayDeadMode: 'always',
   overlayPhaseLayout: true,
   overlayItemAlerts: false,
+  overlayAdaptBuild: true,
   overlayBlocks: DEFAULT_OVERLAY_BLOCKS,
   overlayPositions: {},
   csTarget: 7,
@@ -212,6 +218,12 @@ export interface StoreData {
   overlayProfiles: Record<string, OverlayProfile>
   /** Partidas registradas pelo app (mais recente primeiro). */
   history: MatchRecord[]
+  /** Partidas antigas lidas do cliente do LoL (sem PDL nem dados dos 10 min). */
+  imported: MatchRecord[]
+  /** Não importa partidas anteriores a este momento (o histórico foi apagado). */
+  importSince: number
+  /** Estilo de build lembrado por campeão. */
+  styles: Record<string, BuildStyleId>
 }
 
 export interface FavoriteBuild {
@@ -228,6 +240,9 @@ export interface OverlayProfile {
 
 export interface MatchRecord {
   at: number
+  /** Id da partida e fila no cliente (só nas importadas; a fila também nas ranqueadas do app). */
+  gameId?: number
+  queueId?: number | null
   championKey: string
   lane: Lane | null
   enemyKey: string | null
@@ -250,6 +265,21 @@ export interface MatchRecord {
   lp?: LpChange | null
   /** Nome da build que você estava seguindo. */
   buildLabel: string | null
+}
+
+/** O seu desempenho contra um campeão na rota. */
+export interface PersonalVs {
+  enemyKey: string
+  games: number
+  wins: number
+  /** Médias aos 10 min (null se nenhuma partida tem esse dado). */
+  deaths10: number | null
+  goldDiff10: number | null
+  cs10: number | null
+  /** Build da última vitória. */
+  winBuild: string | null
+  /** 3+ jogos e 40% de vitórias ou menos. */
+  hard: boolean
 }
 
 export interface RankSnapshot {
@@ -392,6 +422,8 @@ export interface Recommendation {
 export interface BanSuggestion {
   championKey: string
   reason: string
+  /** Os seus resultados contra ele (se já jogou contra). */
+  personal?: { wins: number; losses: number } | null
 }
 
 export interface DraftState {
@@ -413,6 +445,8 @@ export interface DraftState {
   pool: Recommendation[]
   meta: Recommendation[]
   bans: BanSuggestion[]
+  /** O seu histórico contra o provável oponente de rota. */
+  opponentRecord?: PersonalVs | null
   xray: { ally: CompXray; enemy: CompXray }
   loadingStats: boolean
   statsError: string | null
@@ -445,7 +479,7 @@ export interface OtpBuild {
   skillOrder: string[]
 }
 
-export type BuildKind = 'Favorita' | 'Vs oponente' | 'Mais popular' | 'Maior WR' | 'Mono' | 'Main' | 'Especialista'
+export type BuildKind = 'Favorita' | 'Vs oponente' | 'Mais popular' | 'Maior WR' | 'Estilo' | 'Mono' | 'Main' | 'Especialista'
 
 /** Modo de jogo: Summoner's Rift (ranqueada/normal), ARAM ou Arena. */
 export type GameMode = 'SR' | 'ARAM' | 'ARENA'
@@ -456,6 +490,25 @@ export function modeFromMap(mapId: number | null | undefined): GameMode | null {
   if (mapId === 12) return 'ARAM'
   if (mapId === 30) return 'ARENA'
   return null
+}
+
+export type BuildStyleId = 'ap' | 'tank' | 'lethality' | 'crit' | 'onhit' | 'fighter'
+
+/** Um jeito de jogar o campeão (ex.: Kayn vermelho), somando as partidas dos Monos. */
+export interface BuildStyle {
+  id: BuildStyleId
+  /** Id da build correspondente em `players`. */
+  playerId: string
+  label: string
+  sub: string
+  color: string
+  winRate: number
+  games: number
+  /** % das partidas dos Monos nesse estilo. */
+  share: number
+  hint: string | null
+  /** Encaixa melhor contra o time inimigo atual. */
+  recommended: boolean
 }
 
 export interface LanePhase {
@@ -498,6 +551,8 @@ export interface OtpPlayer {
   /** Posição no ranking de OTPs da região. */
   rank: number
   build: OtpBuild | null
+  /** Builds diferentes que o player já jogou (usadas para achar os estilos). */
+  variants?: OtpBuild[]
 }
 
 export interface ChampionBuilds {
@@ -511,6 +566,8 @@ export interface ChampionBuilds {
   /** Oponente de rota usado na build "Vs oponente" e no plano da lane. */
   opponentKey?: string | null
   lanePlan?: LanePlan | null
+  /** Estilos do campeão (vazio quando ele tem um só). */
+  styles?: BuildStyle[]
 }
 
 export interface ImportResult {
@@ -557,6 +614,41 @@ export interface SituationalPick {
   reason: string
 }
 
+/** Peça da lista de compras. first = compre primeiro; afford = também cabe no ouro; wait = pode esperar. */
+export interface ShoppingPart {
+  id: number
+  count: number
+  /** O que falta pagar (já desconta o inventário). */
+  price: number
+  status: 'first' | 'afford' | 'wait' | 'owned'
+  /** Peça menor, que faz parte desta outra peça. */
+  forId?: number
+}
+
+export interface ShoppingList {
+  kind: 'start' | 'item'
+  itemId: number | null
+  total: number
+  missing: number
+  canFinish: boolean
+  /** Custo para juntar as peças. */
+  combine: number
+  parts: ShoppingPart[]
+  /** Lembrete da bota, quando você ainda não tem uma. */
+  boots: { id: number; price: number; afford: boolean } | null
+}
+
+/** Troca feita na build por causa do time inimigo. */
+export interface BuildSwap {
+  slot: 'boots' | 'core'
+  from: number
+  to: number
+  reason: string
+  detail: string
+  /** false quando você desfez a troca. */
+  active: boolean
+}
+
 export interface OverlayState {
   inGame: boolean
   /** Tela de carregamento: o jogo ainda não abriu os dados ao vivo; o overlay usa o que veio da Seleção. */
@@ -575,6 +667,8 @@ export interface OverlayState {
   currentGold: number
   /** Próximo item da build e quanto falta. */
   nextItem: { id: number; missing: number } | null
+  shopping?: ShoppingList | null
+  swaps?: BuildSwap[]
   level: number
   /** Níveis atuais de Q, W, E, R. */
   abilityLevels: Record<string, number>
@@ -687,6 +781,8 @@ export interface CompanionApi {
     importBuild(): Promise<ImportResult>
     /** Marca/desmarca a build selecionada como favorita do campeão. */
     toggleFavorite(index: number): Promise<void>
+    /** Escolhe o estilo da build; com `remember`, vale para as próximas partidas com o campeão. */
+    chooseStyle(id: BuildStyleId, remember: boolean): Promise<void>
   }
   overlay: {
     getState(): Promise<OverlayState | null>
@@ -694,6 +790,8 @@ export interface CompanionApi {
     setCompact(compact: boolean): Promise<void>
     cyclePlayer(delta: number): Promise<void>
     hide(): Promise<void>
+    /** Desfaz ou refaz a troca que coloca este item na build. */
+    toggleSwap(itemId: number): Promise<void>
     /** O mouse entrou/saiu de uma área clicável (o resto da janela deixa o clique passar para o jogo). */
     setInteractive(interactive: boolean): void
     /** Pede foco de teclado para editar a nota (e devolve depois). */

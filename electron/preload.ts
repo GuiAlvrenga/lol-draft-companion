@@ -37,6 +37,7 @@ const api: CompanionApi = {
     selectPlayer: (index) => ipcRenderer.invoke('builds:select', index),
     getSelectedPlayer: () => ipcRenderer.invoke('builds:getSelected'),
     importBuild: () => ipcRenderer.invoke('builds:import'),
+    chooseStyle: (id, remember) => ipcRenderer.invoke('builds:chooseStyle', id, remember),
     toggleFavorite: (index) => ipcRenderer.invoke('builds:toggleFavorite', index),
   },
   overlay: {
@@ -44,6 +45,7 @@ const api: CompanionApi = {
     onState: (cb) => subscribe<OverlayState | null>('overlay:state', cb),
     setCompact: (compact) => ipcRenderer.invoke('overlay:setCompact', compact),
     cyclePlayer: (delta) => ipcRenderer.invoke('overlay:cyclePlayer', delta),
+    toggleSwap: (itemId) => ipcRenderer.invoke('overlay:toggleSwap', itemId),
     hide: () => ipcRenderer.invoke('overlay:hide'),
     setInteractive: (interactive) => ipcRenderer.send('overlay:interactive', interactive),
     setEditing: (editing) => ipcRenderer.send('overlay:editing', editing),

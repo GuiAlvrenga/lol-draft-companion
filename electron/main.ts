@@ -2,8 +2,9 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, pr
 import { spawn } from 'node:child_process'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DraftState, GameflowPhase, Lane, OverlayState, PoolEntry, Settings, SystemStatus } from '../shared/types'
+import type { BuildStyleId, DraftState, GameflowPhase, Lane, OverlayState, PoolEntry, Settings, SystemStatus } from '../shared/types'
 import { modeFromMap, type RankSnapshot } from '../shared/types'
+import { mergeMatches } from '../shared/personal'
 import { lpDelta } from '../shared/rank'
 import { APP_ICON_PNG, TRAY_ICON_PNG } from './icons'
 import { OverlayWindow } from './overlayWindow'
@@ -13,6 +14,7 @@ import { DraftService } from './services/draftService'
 import { LcuClient } from './services/lcuClient'
 import { LiveClientApi } from './services/liveClientApi'
 import { LocalStore } from './services/localStore'
+import { importMatches } from './services/matchImport'
 import { loadingGameData, OverlayService } from './services/overlayService'
 import { MatchupStats } from './services/providers/matchupStats'
 import { OtpBuilds } from './services/providers/otpBuilds'
@@ -195,6 +197,31 @@ async function snapshotRank(): Promise<void> {
   }
 }
 
+let importing = false
+
+/** Lê do cliente as suas partidas antigas, para o ban e o alerta já funcionarem sem esperar jogos novos. */
+async function importHistory(): Promise<void> {
+  if (importing) return
+  importing = true
+  try {
+    const dist = await matchupStats.laneDistribution()
+    const { imported, importSince } = store.get()
+    const recs = await importMatches({
+      list: () => lcu.getRecentGames(),
+      detail: (id) => lcu.getGameDetail(id),
+      dist,
+      known: new Set(imported.map((r) => r.gameId ?? 0)),
+      since: importSince,
+    })
+    store.addImported(recs)
+    if (recs.length) log(`${recs.length} partidas antigas lidas do cliente`)
+  } catch (e) {
+    log(`histórico do cliente: ${(e as Error).message}`)
+  } finally {
+    importing = false
+  }
+}
+
 /** Depois da partida o PDL demora um pouco para atualizar: confere a cada 10 s por até 3 min. */
 function trackLp(at: number, snap: NonNullable<typeof rankBefore>): void {
   let tries = 0
@@ -327,6 +354,13 @@ function registerIpc(): void {
     const p = builds.favoritePayload(Number(index))
     if (p) store.setFavorite(p.championKey, p.fav)
   })
+  ipcMain.handle('builds:chooseStyle', async (_e, id: BuildStyleId, remember: boolean) => {
+    const key = builds.getBuilds()?.championKey
+    if (!key) return
+    store.setStyle(key, remember ? id : null)
+    await builds.chooseStyle(id)
+  })
+  ipcMain.handle('overlay:toggleSwap', (_e, itemId: number) => overlay.toggleSwap(Number(itemId)))
   ipcMain.handle('store:clearHistory', () => store.clearHistory())
   ipcMain.handle('system:getStatus', () => systemStatus)
   ipcMain.handle('system:enableAdmin', async () => {
@@ -445,6 +479,7 @@ app.whenReady().then(async () => {
       send('lcu:status', s)
       // O LoL acabou de abrir: mostra o app (menos se já estiver em partida).
       if (s.connected && !lcuWasConnected && store.settings.showOnLolOpen && !(s.phase && GAME_PHASES.has(s.phase))) showMain()
+      if (s.connected && !lcuWasConnected) void importHistory()
       lcuWasConnected = s.connected
       onPhase(s.connected ? s.phase : null)
     },
@@ -459,6 +494,7 @@ app.whenReady().then(async () => {
     (key) => store.get().favorites[key] ?? null,
     () => dataDragon.getStatic(),
     matchupStats,
+    (key) => store.get().styles[key] ?? null,
   )
   draft = new DraftService(
     matchupStats,
@@ -469,6 +505,7 @@ app.whenReady().then(async () => {
       builds.onDraft(s)
       if (s?.active && !s.demo && s.myChampionKey) lastDraft = s
     },
+    () => mergeMatches(store.get().history, store.get().imported),
   )
   overlayWindow = new OverlayWindow(
     () => store.settings,
@@ -508,6 +545,7 @@ app.whenReady().then(async () => {
     log,
     {
       itemAlerts: () => store.settings.overlayItemAlerts,
+      adaptBuild: () => store.settings.overlayAdaptBuild,
       csTarget: () => store.settings.csTarget,
       hasProfile: (key) => Boolean(store.get().overlayProfiles[key]),
       onMatchEnd: (rec) => {

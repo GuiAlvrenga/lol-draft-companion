@@ -106,7 +106,8 @@ export class OtpBuilds {
       games: r.games,
       winRate: toPct(r.win_rate),
       rank: r.rank,
-      build: builds[i],
+      build: builds[i]?.main ?? null,
+      variants: builds[i]?.variants ?? [],
     }))
   }
 
@@ -116,10 +117,10 @@ export class OtpBuilds {
     return Array.isArray(raw?.data_list) ? raw.data_list.filter((r) => r.puu_id) : []
   }
 
-  private async build(puuid: string, region: string, championKey: string, lane: string): Promise<OtpBuild | null> {
+  private async build(puuid: string, region: string, championKey: string, lane: string): Promise<{ main: OtpBuild | null; variants: OtpBuild[] } | null> {
     const url = `${BASE}/master_build?puu_id=${encodeURIComponent(puuid)}&platform_id=${region}`
     const raw = await this.cached(`build_${puuid.slice(0, 32)}_${region}`, url, BUILD_TTL_H)
-    return raw ? parseMasterBuild(raw, championKey, lane) : null
+    return raw ? { main: parseMasterBuild(raw, championKey, lane), variants: parseBuildVariants(raw, championKey, lane) } : null
   }
 
   private cached(name: string, url: string, ttlHours: number): Promise<unknown | null> {
@@ -175,20 +176,38 @@ export function rankRows<T extends { tier: string; lp: number; games: number; wi
     .sort((a, b) => (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9) || b.lp - a.lp || b.games - a.games)
 }
 
-/** Lê a resposta de master_build e escolhe a build do player na rota pedida. */
-export function parseMasterBuild(raw: unknown, championKey: string, lane: string): OtpBuild | null {
+/** Resumos por build (runa + primeiro item) do player na rota pedida. */
+function buildDetails(raw: unknown, championKey: string, lane: string, strict: boolean): BuildDetail[] | null {
   const data = (raw as { data?: { champion_id: number; data_list: { version: string; lane: string; build_detail: BuildDetail[] }[] }[] })?.data
   if (!Array.isArray(data)) return null
   const champ = data.find((d) => String(d.champion_id) === championKey) ?? data[0]
   if (!champ) return null
   const entries = champ.data_list.filter((e) => e.version === 'All')
-  const entry = entries.find((e) => e.lane === lane) ?? entries.find((e) => e.lane === 'All') ?? champ.data_list[0]
-  if (!entry?.build_detail?.length) return null
+  const exact = entries.find((e) => e.lane === lane)
+  if (strict && !exact) return null
+  const entry = exact ?? entries.find((e) => e.lane === 'All') ?? champ.data_list[0]
+  return entry?.build_detail?.length ? entry.build_detail : null
+}
+
+/** Cada build diferente que o player jogou na rota, com partidas e win rate próprios. */
+export function parseBuildVariants(raw: unknown, championKey: string, lane: string): OtpBuild[] {
+  return (buildDetails(raw, championKey, lane, true) ?? [])
+    .filter((b) => !(b.rune_main === 0 && b.core_item === 0) && (b.item_build_3?.length ?? 0) > 0)
+    .map(toBuild)
+}
+
+/** Lê a resposta de master_build e escolhe a build do player na rota pedida. */
+export function parseMasterBuild(raw: unknown, championKey: string, lane: string): OtpBuild | null {
+  const details = buildDetails(raw, championKey, lane, false)
+  if (!details) return null
 
   // O primeiro item com rune_main/core_item zerados é o resumo de todas as partidas.
-  const summary = entry.build_detail.find((b) => b.rune_main === 0 && b.core_item === 0)
-  const main = summary ?? [...entry.build_detail].sort((a, b) => b.games - a.games)[0]
+  const summary = details.find((b) => b.rune_main === 0 && b.core_item === 0)
+  const main = summary ?? [...details].sort((a, b) => b.games - a.games)[0]
+  return toBuild(main)
+}
 
+function toBuild(main: BuildDetail): OtpBuild {
   const top = <T extends { games: number }>(list?: T[]) => (list ?? []).slice().sort((a, b) => b.games - a.games)[0]
 
   const runes = main.rune ? toRunePage(main.rune) : null

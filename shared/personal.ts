@@ -1,0 +1,39 @@
+import type { MatchRecord, PersonalVs } from './types'
+
+/** Junta as partidas registradas pelo app com as importadas do cliente, sem repetir (a do app tem mais dados). */
+export function mergeMatches(history: MatchRecord[], imported: MatchRecord[]): MatchRecord[] {
+  const extra = imported.filter((i) => !history.some((h) => h.championKey === i.championKey && Math.abs(h.at - i.at) < 10 * 60_000))
+  return [...history, ...extra].sort((a, b) => b.at - a.at)
+}
+
+/** Com quantos jogos o seu histórico começa a pesar. */
+export const MIN_PERSONAL_GAMES = 3
+
+function avg(list: MatchRecord[], f: (h: MatchRecord) => number | null | undefined): number | null {
+  const v = list.map(f).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
+  return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null
+}
+
+/** O seu desempenho contra cada campeão na rota (nada sobre os jogadores, só o campeão). */
+export function personalVs(matches: MatchRecord[]): Record<string, PersonalVs> {
+  const by = new Map<string, MatchRecord[]>()
+  for (const m of matches) {
+    if (!m.enemyKey || m.win === null || (m.mode ?? 'SR') !== 'SR') continue
+    by.set(m.enemyKey, [...(by.get(m.enemyKey) ?? []), m])
+  }
+  const out: Record<string, PersonalVs> = {}
+  for (const [enemyKey, list] of by) {
+    const wins = list.filter((m) => m.win).length
+    out[enemyKey] = {
+      enemyKey,
+      games: list.length,
+      wins,
+      deaths10: avg(list, (m) => m.deaths10),
+      goldDiff10: avg(list, (m) => m.goldDiff10),
+      cs10: avg(list, (m) => m.cs10),
+      winBuild: list.find((m) => m.win && m.buildLabel)?.buildLabel ?? null,
+      hard: list.length >= MIN_PERSONAL_GAMES && wins / list.length <= 0.4,
+    }
+  }
+  return out
+}

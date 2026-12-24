@@ -1,5 +1,6 @@
-import type { ChampionSummary, DraftSlot, DraftState, GameMode, Lane, PoolEntry } from '../../shared/types'
+import type { ChampionSummary, DraftSlot, DraftState, GameMode, Lane, MatchRecord, PoolEntry } from '../../shared/types'
 import { LANES } from '../../shared/types'
+import { personalVs } from '../../shared/personal'
 import {
   assignLanes,
   compXray,
@@ -43,6 +44,7 @@ export class DraftService {
     private readonly getChampions: () => ChampionSummary[],
     private readonly getPool: () => PoolEntry[],
     private readonly onState: (s: DraftState | null) => void,
+    private readonly getMatches: () => MatchRecord[] = () => [],
   ) {}
 
   getState(): DraftState | null {
@@ -171,7 +173,12 @@ export class DraftService {
     const lockedAllyKeys = allies.filter((a) => a.championKey && (!a.hover || a.isMe)).map((a) => a.championKey!)
     const enemyKeys = enemies.filter((e) => e.championKey).map((e) => e.championKey!)
 
+    // Só o seu desempenho contra o campeão; nada sobre quem está jogando.
+    const personal = personalVs(this.getMatches())
+    const laner = enemies.find((e) => e.isLaneOpponent && e.championKey && !e.hover)
+
     const base: DraftState = {
+      opponentRecord: laner ? (personal[laner.championKey!] ?? null) : null,
       active: true,
       demo: this.demo,
       mode: 'SR',
@@ -257,7 +264,7 @@ export class DraftService {
       focus,
       pool: poolRecs,
       meta: metaRecs,
-      bans: suggestBans([...poolByKey.values()], myLane, view, unavailable, champs),
+      bans: suggestBans([...poolByKey.values()], myLane, view, unavailable, champs, 3, personal),
       loadingStats: false,
       statsError: this.stats.lastError,
       updatedAt: Date.now(),

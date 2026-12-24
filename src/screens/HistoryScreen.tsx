@@ -1,8 +1,12 @@
 import { ArrowDown, ArrowUp, Check, History, NotebookPen, Trash2, Trophy } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { analyzeMatch, avgOf, baseline, csPerMin, kdaOf } from '../../shared/analysis'
+import { mergeMatches } from '../../shared/personal'
 import type { MatchRecord } from '../../shared/types'
 import { rankLabel } from '../../shared/rank'
 import { LpChart } from '../components/LpChart'
+import { MatchAnalysisCard } from '../components/MatchAnalysisCard'
+import { MatchCalendar } from '../components/MatchCalendar'
 import { ChampionIcon } from '../components/ui'
 import { laneLabel } from '../lib/format'
 import { useApp } from '../store/appStore'
@@ -13,18 +17,28 @@ export function HistoryScreen() {
   const history = data?.history ?? []
   const csTarget = data?.settings.csTarget ?? 7
   const [confirm, setConfirm] = useState(false)
+  // Partida aberta pelo calendário ou pela lista; sem nenhuma, mostra a que acabou agora.
+  const [opened, setOpened] = useState<number | null>(null)
+  const top = useRef<HTMLDivElement>(null)
+  const all = useMemo(() => mergeMatches(history, data?.imported ?? []), [history, data?.imported])
+  const shown = (opened !== null ? all.find((h) => h.at === opened) : undefined) ?? (lastMatch ? (history.find((h) => h.at === lastMatch.at) ?? lastMatch) : null)
+  const isLast = shown !== null && shown.at === lastMatch?.at
+  const open = (m: MatchRecord) => {
+    setOpened(m.at)
+    top.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
-  const byChampion = useMemo(() => aggregate(history, (h) => h.championKey), [history])
-  const byMatchup = useMemo(() => aggregate(history.filter((h) => h.enemyKey), (h) => `${h.championKey}:${h.enemyKey}`), [history])
+  const byChampion = useMemo(() => aggregate(all, (h) => h.championKey), [all])
+  const byMatchup = useMemo(() => aggregate(all.filter((h) => h.enemyKey), (h) => `${h.championKey}:${h.enemyKey}`), [all])
 
   return (
-    <div className="h-full overflow-y-auto px-7 py-6">
+    <div ref={top} className="h-full overflow-y-auto px-7 py-6">
       <div className="mb-5 flex items-center gap-3">
         <div>
           <h1 className="text-xl font-semibold">Histórico</h1>
-          <p className="text-[12.5px] text-muted">Partidas registradas pelo app enquanto ele estava aberto (Summoner's Rift, ARAM e Arena).</p>
+          <p className="text-[12.5px] text-muted">Partidas registradas com o app aberto e as suas últimas do cliente do LoL. Clique em uma para ver a análise.</p>
         </div>
-        {history.length > 0 && (
+        {all.length > 0 && (
           <button
             type="button"
             onClick={() => (confirm ? (void window.companion.store.clearHistory(), setConfirm(false)) : setConfirm(true))}
@@ -36,15 +50,16 @@ export function HistoryScreen() {
         )}
       </div>
 
-      {lastMatch && <PostGame rec={history.find((h) => h.at === lastMatch.at) ?? lastMatch} history={history} csTarget={csTarget} onNote={() => setScreen('notes')} />}
+      {shown && <PostGame key={shown.at} rec={shown} last={isLast} history={all} csTarget={csTarget} onNote={() => setScreen('notes')} />}
 
-      {history.length === 0 ? (
+      {all.length === 0 ? (
         <div className="grid place-items-center rounded-xl border border-dashed border-border py-16 text-center text-[13px] text-muted">
           <History className="mb-3 text-gold" size={24} strokeWidth={1.5} />
-          Nenhuma partida ainda. Deixe o app aberto durante o jogo que ele registra sozinho.
+          Nenhuma partida ainda. Abra o cliente do LoL para ler as antigas; as novas entram sozinhas com o app aberto.
         </div>
       ) : (
         <div className="grid grid-cols-[1fr_1fr] gap-4">
+          <MatchCalendar matches={all} onOpen={open} />
           <LpChart history={history} />
           <section className="rounded-xl border border-border bg-surface/60 p-4">
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por campeão</h3>
@@ -67,8 +82,8 @@ export function HistoryScreen() {
           <section className="col-span-2 rounded-xl border border-border bg-surface/60 p-4">
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Últimas partidas</h3>
             <div className="divide-y divide-border">
-              {history.slice(0, 40).map((h) => (
-                <div key={h.at} className="flex items-center gap-3 py-2 text-[12.5px]">
+              {all.slice(0, 40).map((h) => (
+                <button key={h.at} type="button" title="Ver a análise da partida" onClick={() => open(h)} className="flex w-full items-center gap-3 py-2 text-left text-[12.5px] hover:bg-gold/[0.04]">
                   <Result win={h.win} />
                   <ChampionIcon champion={championsByKey[h.championKey]} size={28} />
                   <span className="w-[150px] truncate">
@@ -92,7 +107,7 @@ export function HistoryScreen() {
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted">{h.buildLabel ? `Build: ${h.buildLabel}` : ''}</span>
                   <span className="text-[11px] text-muted">{new Date(h.at).toLocaleDateString('pt-BR')}</span>
-                </div>
+                </button>
               ))}
             </div>
           </section>
@@ -104,23 +119,7 @@ export function HistoryScreen() {
 
 type Metric = { label: string; value: number | null; avg: number | null; better: 'up' | 'down'; fmt: (v: number) => string }
 
-/** Média das outras partidas: do mesmo campeão se houver 3+, senão de todas (mesmo modo). */
-function baseline(rec: MatchRecord, history: MatchRecord[]): { list: MatchRecord[]; label: string } {
-  const others = history.filter((h) => h.at !== rec.at && (h.mode ?? 'SR') === (rec.mode ?? 'SR'))
-  const same = others.filter((h) => h.championKey === rec.championKey)
-  return same.length >= 3 ? { list: same, label: 'sua média no campeão' } : { list: others, label: 'sua média' }
-}
-
-function avgOf(list: MatchRecord[], f: (h: MatchRecord) => number | null | undefined): number | null {
-  const vals = list.map(f).filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
-  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
-}
-
-function kdaOf(h: MatchRecord): number {
-  return h.deaths ? (h.kills + h.assists) / h.deaths : h.kills + h.assists
-}
-
-function PostGame({ rec, history, csTarget, onNote }: { rec: MatchRecord; history: MatchRecord[]; csTarget: number; onNote: () => void }) {
+function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; last: boolean; history: MatchRecord[]; csTarget: number; onNote: () => void }) {
   const champs = useApp((s) => s.championsByKey)
   const notes = useApp((s) => s.data?.matchupNotes ?? {})
   const setNote = useApp((s) => s.setNote)
@@ -133,6 +132,7 @@ function PostGame({ rec, history, csTarget, onNote }: { rec: MatchRecord; histor
   const enemyName = rec.enemyKey ? (champs[rec.enemyKey]?.name ?? '?') : null
   const base = baseline(rec, history)
   const sr = (rec.mode ?? 'SR') === 'SR'
+  const analysis = useMemo(() => analyzeMatch(rec, history, { enemyName, csTarget }), [rec, history, enemyName, csTarget])
   const gold = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('pt-BR')}`
   const metrics: Metric[] = [
     { label: 'CS/min', value: cpm, avg: avgOf(base.list, csPerMin), better: 'up', fmt: (v) => v.toFixed(1) },
@@ -161,7 +161,7 @@ function PostGame({ rec, history, csTarget, onNote }: { rec: MatchRecord; histor
         <ChampionIcon champion={champs[rec.championKey]} size={56} />
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
-            <Trophy size={13} /> Resumo da última partida
+            <Trophy size={13} /> {last ? 'Análise da última partida' : `Análise da partida de ${new Date(rec.at).toLocaleDateString('pt-BR')}`}
             {rec.mode && rec.mode !== 'SR' && <span className="text-sky-300">• {rec.mode === 'ARAM' ? 'ARAM' : 'Arena'}</span>}
           </div>
           <div className="text-[17px] font-semibold">
@@ -193,6 +193,8 @@ function PostGame({ rec, history, csTarget, onNote }: { rec: MatchRecord; histor
           </div>
         )}
       </div>
+
+      {analysis && <MatchAnalysisCard a={analysis} />}
 
       <div className="mt-4 grid grid-cols-3 gap-2">
         {metrics.map((m) => (
@@ -327,8 +329,4 @@ function StatTable({ rows, render }: { rows: Row[]; render: (key: string) => Rea
       })}
     </div>
   )
-}
-
-function csPerMin(h: MatchRecord): number {
-  return h.durationSec ? h.cs / (h.durationSec / 60) : 0
 }
