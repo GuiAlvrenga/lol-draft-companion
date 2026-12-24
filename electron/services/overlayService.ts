@@ -9,6 +9,7 @@ import {
   enemyResists,
   estimateGold,
   laneSide,
+  enemyCarry,
   newEnemyItems,
   objectives,
   upcomingObjectives,
@@ -280,6 +281,10 @@ export class OverlayService {
       upcoming: sr && !loading ? upcomingObjectives(data, me) : null,
       mode,
       lanePlan: sr ? (builds?.lanePlan ?? null) : null,
+      enemyAdc: sr ? (() => {
+        const adc = enemyCarry(data, me, champs)
+        return adc ? laneSide(adc, champs, sd) : null
+      })() : null,
       alerts: this.alerts,
       profileActive: myChamp ? Boolean(this.opts.hasProfile?.(myChamp.key)) : false,
     }

@@ -122,6 +122,7 @@ export type OverlayBlockId =
   | 'objectives'
   | 'lanePlan'
   | 'timers'
+  | 'enemyAdc'
 
 export type OverlayBlocks = Record<OverlayBlockId, boolean>
 
@@ -140,6 +141,7 @@ export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
   { id: 'objectives', label: 'Objetivos' },
   { id: 'lanePlan', label: 'Plano da lane' },
   { id: 'timers', label: 'Próximo objetivo (dragão, barão…)' },
+  { id: 'enemyAdc', label: 'Ouro e KDA do ADC inimigo' },
 ]
 
 export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
@@ -157,6 +159,7 @@ export const DEFAULT_OVERLAY_BLOCKS: OverlayBlocks = {
   objectives: true,
   lanePlan: true,
   timers: true,
+  enemyAdc: true,
 }
 
 export type StatsTier = 'platinum_plus' | 'emerald_plus' | 'diamond_plus' | 'master_plus'
@@ -597,6 +600,8 @@ export interface OverlayState {
   mode?: GameMode
   /** Plano da lane contra o oponente (Summoner's Rift). */
   lanePlan?: LanePlan | null
+  /** ADC inimigo (Summoner's Rift): KDA, CS, nível e ouro em itens. */
+  enemyAdc?: LaneSide | null
   alerts: { id: string; text: string; at: number }[]
   /** Blocos e posição deste campeão vêm de um perfil salvo. */
   profileActive: boolean

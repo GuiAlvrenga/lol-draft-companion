@@ -178,3 +178,23 @@ describe('modo pelo mapa', () => {
     expect(modeFromMap(21)).toBeNull()
   })
 })
+
+describe('ADC inimigo no overlay', () => {
+  it('acha o ADC pela rota e, sem rota, pelo atirador que não é suporte', async () => {
+    const { enemyCarry } = await import('../electron/services/threatEngine')
+    const champs = [
+      { id: 'Jinx', key: '222', name: 'Jinx', tags: ['Marksman'] },
+      { id: 'Ashe', key: '22', name: 'Ashe', tags: ['Marksman', 'Support'] },
+      { id: 'Azir', key: '268', name: 'Azir', tags: ['Mage'] },
+    ] as never
+    const p = (name: string, champ: string, team: string, position: string) =>
+      ({ riotId: name, summonerName: name, championName: champ, rawChampionName: `game_character_displayname_${champ}`, team, position, level: 1, items: [], scores: { kills: 0, deaths: 0, assists: 0, creepScore: 0 } }) as never
+    const me = p('eu', 'Azir', 'ORDER', 'MIDDLE')
+    const withLane = { allPlayers: [me, p('a', 'Ashe', 'CHAOS', 'UTILITY'), p('b', 'Jinx', 'CHAOS', 'BOTTOM')] } as never
+    expect((enemyCarry(withLane, me, champs) as { championName: string }).championName).toBe('Jinx')
+    const noLane = { allPlayers: [me, p('a', 'Ashe', 'CHAOS', 'UTILITY'), p('b', 'Jinx', 'CHAOS', '')] } as never
+    expect((enemyCarry(noLane, me, champs) as { championName: string }).championName).toBe('Jinx')
+    const none = { allPlayers: [me, p('c', 'Azir', 'CHAOS', 'TOP')] } as never
+    expect(enemyCarry(none, me, champs)).toBeNull()
+  })
+})

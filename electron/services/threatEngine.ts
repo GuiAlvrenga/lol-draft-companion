@@ -276,6 +276,19 @@ export function laneSide(p: LivePlayer, champs: ChampionSummary[], sd: StaticDat
   }
 }
 
+/**
+ * ADC do time inimigo: quem está na rota de baixo; sem rota informada,
+ * o atirador inimigo que não é suporte.
+ */
+export function enemyCarry(data: LiveGameData, me: LivePlayer, champs: ChampionSummary[]): LivePlayer | null {
+  const enemies = (data.allPlayers ?? []).filter((p) => p.team !== me.team)
+  return (
+    enemies.find((p) => laneOf(p) === 'BOTTOM') ??
+    enemies.find((p) => laneOf(p) !== 'UTILITY' && findChampion(p, champs)?.tags.includes('Marksman')) ??
+    null
+  )
+}
+
 export function itemGold(p: LivePlayer, sd: StaticData): number {
   return p.items.reduce((sum, i) => sum + (sd.items[String(i.itemID)]?.gold ?? 0) * (i.count ?? 1), 0)
 }

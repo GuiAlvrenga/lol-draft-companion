@@ -179,6 +179,12 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
           </span>
         </>
       )}
+      {blocks.enemyAdc && state.enemyAdc && (
+        <>
+          <span className="h-8 w-px bg-border" />
+          <EnemyAdc adc={state.enemyAdc} champs={champs} sd={sd} />
+        </>
+      )}
       <button
         type="button"
         data-interactive
@@ -243,7 +249,7 @@ function FullPanel({
           </div>
         </div>
 
-        <div className="mx-auto flex min-w-0 items-center gap-1 rounded-lg border border-gold/50 bg-gold/[0.06] px-1.5 py-1">
+        <div className="mx-auto flex min-w-0 max-w-[290px] items-center gap-1 rounded-lg border border-gold/50 bg-gold/[0.06] px-1.5 py-1">
           <IconBtn title="Build anterior" onClick={() => void window.companion.overlay.cyclePlayer(-1)} disabled={state.players.length < 2}>
             <ChevronLeft size={15} />
           </IconBtn>
@@ -260,6 +266,12 @@ function FullPanel({
             <ChevronRight size={15} />
           </IconBtn>
         </div>
+
+        {blocks.enemyAdc && state.enemyAdc && (
+          <div className="flex shrink-0 items-center rounded-lg border border-negative/30 bg-negative/[0.06] px-2 py-1">
+            <EnemyAdc adc={state.enemyAdc} champs={champs} sd={sd} />
+          </div>
+        )}
 
         <div className="flex items-center gap-1">
           <IconBtn title="Diminuir" onClick={() => void window.companion.overlay.zoom(-1)} disabled={settings.overlayScale <= 0.7}>
@@ -597,6 +609,33 @@ function Objectives({ ally, enemy }: { ally: ObjectiveCount; enemy: ObjectiveCou
         {row('Inimigo', enemy, 'text-negative')}
       </div>
     </Section>
+  )
+}
+
+/** Ouro curto: 4250 → "4,3k". */
+function shortGold(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}k` : String(n)
+}
+
+/** Cantinho do ADC inimigo: KDA e ouro em itens (o jogo não informa o ouro guardado dos outros). */
+function EnemyAdc({ adc, champs, sd }: { adc: NonNullable<OverlayState['enemyAdc']>; champs: Record<string, ChampionSummary>; sd: StaticData | null }) {
+  const champ = champs[adc.championKey]
+  return (
+    <div
+      className="flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+      title={`ADC inimigo: ${champ?.name ?? '?'} • Nível ${adc.level} • ${adc.cs} CS • ${adc.itemGold.toLocaleString('pt-BR')} de ouro em itens`}
+    >
+      <ChampImg champ={champ} version={sd?.version ?? null} size={26} round />
+      <div className="leading-tight">
+        <div className="text-[12px] font-semibold tabular-nums">
+          {adc.kills}/<span className="text-negative">{adc.deaths}</span>/{adc.assists}
+        </div>
+        <div className="flex items-center gap-1 text-[10.5px] tabular-nums text-gold">
+          <Coins size={10} /> {shortGold(adc.itemGold)}
+          <span className="text-muted">• Nv {adc.level}</span>
+        </div>
+      </div>
+    </div>
   )
 }
 
