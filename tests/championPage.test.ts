@@ -177,17 +177,17 @@ describe('metas de acúmulo', () => {
   const t = stackTargets(smolder)
   it('interpola e extrapola', () => {
     expect(targetAt(t, 0)).toBe(0)
-    expect(targetAt(t, 10)).toBe(50)
-    expect(targetAt(t, 12.5)).toBeCloseTo(72.5)
-    expect(targetAt(t, 40)).toBeCloseTo(320)
-    expect(minuteFor(t, 225)).toBeCloseTo(29.4, 1)
-    expect(minuteFor(t, 50)).toBeCloseTo(10)
+    expect(targetAt(t, 10)).toBe(95)
+    expect(targetAt(t, 12.5)).toBeCloseTo(127.5)
+    expect(targetAt(t, 40)).toBeCloseTo(465)
+    expect(minuteFor(t, 225)).toBeCloseTo(19.33, 1)
+    expect(minuteFor(t, 95)).toBeCloseTo(10)
   })
   it('meta agora e próximo marco', () => {
     const now = stackNow('Smolder', 14 * 60)!
-    expect(now.target).toBe(86)
-    expect(now.next?.value).toBe(125)
-    expect(formatMinute(now.next!.etaMin)).toBe('18:20')
+    expect(now.target).toBe(147)
+    expect(now.next?.value).toBe(225)
+    expect(formatMinute(now.next!.etaMin)).toBe('19:20')
     expect(stackNow('Jinx', 600)).toBeNull()
   })
   it('usa o que você ajustou', () => {
@@ -236,7 +236,7 @@ describe('Kai\u2019Sa e Aphelios no overlay', () => {
     expect(champGuide({ championId: 'Jinx', championKey: '222', gameTime: 600, level: 9, sd, coreItems: [] })).toBeNull()
     const g = champGuide({ championId: 'Kaisa', championKey: '145', gameTime: 600, level: 9, stats: { attackDamage: 100 }, sd, coreItems: [] })
     expect(g?.kaisa?.lines).toHaveLength(3)
-    expect(champGuide({ championId: 'Senna', championKey: '235', gameTime: 1200, level: 12, sd, coreItems: [] })?.stack?.target).toBe(80)
+    expect(champGuide({ championId: 'Senna', championKey: '235', gameTime: 1200, level: 12, sd, coreItems: [] })?.stack?.target).toBe(105)
   })
 })
 
