@@ -10,8 +10,11 @@ import type { UpdateStatus } from '../../shared/types'
  * O launcher.cjs abre essa versão na próxima vez que o app iniciar.
  */
 
-const BASE = process.env.UPDATE_BASE_URL ?? 'https://raw.githubusercontent.com/GuiAlvrenga/lol-draft-companion/release'
+const REPO = 'GuiAlvrenga/lol-draft-companion'
+const BASE = process.env.UPDATE_BASE_URL ?? `https://raw.githubusercontent.com/${REPO}/release`
 const CHECK_EVERY_MS = 6 * 3_600_000
+/** Depois de uma falha (rede, cache do GitHub), tenta de novo bem antes das 6 h. */
+const RETRY_AFTER_MS = 10 * 60_000
 
 interface Manifest {
   version: string
@@ -32,6 +35,7 @@ export class Updater {
   private status: UpdateStatus
   private timer: NodeJS.Timeout | null = null
   private busy = false
+  private retry: NodeJS.Timeout | null = null
 
   constructor(
     private readonly userData: string,
@@ -54,6 +58,24 @@ export class Updater {
 
   stop(): void {
     if (this.timer) clearInterval(this.timer)
+    if (this.retry) clearTimeout(this.retry)
+  }
+
+  /**
+   * Endereço fixo no commit atual do branch release. O cache do GitHub pode
+   * servir o manifesto antigo com arquivos novos por alguns minutos depois de
+   * uma publicação; preso a um commit, manifesto e arquivos sempre batem.
+   */
+  private async pinnedBase(): Promise<string> {
+    if (process.env.UPDATE_BASE_URL) return BASE
+    try {
+      const res = await this.fetcher(`https://api.github.com/repos/${REPO}/commits/release`)
+      if (!res.ok) return BASE
+      const sha = ((await res.json()) as { sha?: string }).sha
+      return sha && /^[0-9a-f]{40}$/.test(sha) ? `https://raw.githubusercontent.com/${REPO}/${sha}` : BASE
+    } catch {
+      return BASE
+    }
   }
 
   private set(patch: Partial<UpdateStatus>): void {
@@ -67,7 +89,8 @@ export class Updater {
     this.busy = true
     this.set({ state: 'checking', error: null })
     try {
-      const res = await this.fetcher(`${BASE}/out/version.json?t=${Date.now()}`)
+      const base = await this.pinnedBase()
+      const res = await this.fetcher(`${base}/out/version.json?t=${Date.now()}`)
       if (res.status === 404) throw new Error('Nenhuma versão publicada ainda (ou o repositório está privado).')
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const manifest = (await res.json()) as Manifest
@@ -77,19 +100,25 @@ export class Updater {
         return this.status
       }
       this.set({ state: 'downloading', latest: manifest.version, progress: 0 })
-      await this.download(manifest)
+      await this.download(manifest, base)
       this.set({ state: 'ready', progress: 1 })
       this.log(`atualização ${manifest.version} baixada`)
     } catch (e) {
       this.set({ state: 'error', error: (e as Error).message })
       this.log(`falha na atualização: ${(e as Error).message}`)
+      if (this.timer && !this.retry) {
+        this.retry = setTimeout(() => {
+          this.retry = null
+          void this.check()
+        }, RETRY_AFTER_MS)
+      }
     } finally {
       this.busy = false
     }
     return this.status
   }
 
-  private async download(m: Manifest): Promise<void> {
+  private async download(m: Manifest, base: string): Promise<void> {
     if (!/^\d+\.\d+\.\d+$/.test(m.version)) throw new Error('Versão inválida')
     const root = join(this.userData, 'updates')
     const tmp = join(root, `${m.version}.tmp`)
@@ -99,7 +128,7 @@ export class Updater {
     const total = m.files.reduce((a, f) => a + f.size, 0) || 1
     for (const f of m.files) {
       if (f.path.includes('..') || f.path.startsWith('/') || /^[a-z]:/i.test(f.path)) throw new Error(`Caminho inválido: ${f.path}`)
-      const res = await this.fetcher(`${BASE}/out/${f.path.split('/').map(encodeURIComponent).join('/')}?v=${m.version}`)
+      const res = await this.fetcher(`${base}/out/${f.path.split('/').map(encodeURIComponent).join('/')}?v=${m.version}`)
       if (!res.ok) throw new Error(`HTTP ${res.status} em ${f.path}`)
       const body = Buffer.from(await res.arrayBuffer())
       const hash = createHash('sha256').update(body).digest('hex')

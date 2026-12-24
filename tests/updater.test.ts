@@ -7,10 +7,13 @@ import { isNewer, Updater } from '../electron/services/updater'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
-function server(version: string, files: Record<string, string>, corrupt = false) {
+function server(version: string, files: Record<string, string>, corrupt = false, pinned = false) {
   const manifest = { version, builtAt: '', files: Object.entries(files).map(([path, body]) => ({ path, size: body.length, sha256: sha(body) })) }
   return async (url: string) => {
-    const path = new URL(url).pathname.replace(/^.*\/release\/out\//, '')
+    if (url.startsWith('https://api.github.com/')) return pinned ? Response.json({ sha: 'a'.repeat(40) }) : new Response('', { status: 403 })
+    // Com commit fixo, só responde pelo endereço do commit.
+    if (pinned && url.includes('/release/')) return new Response('', { status: 404 })
+    const path = new URL(url).pathname.replace(/^.*\/(release|a{40})\/out\//, '')
     if (path === 'version.json') return Response.json(manifest)
     if (path in files) return new Response(corrupt ? 'x' : files[path])
     return new Response('', { status: 404 })
@@ -34,6 +37,13 @@ describe('updater', () => {
     expect(JSON.parse(readFileSync(join(dir, 'updates', '1.1.0', 'package.json'), 'utf8')).type).toBe('module')
     expect(JSON.parse(readFileSync(join(dir, 'updates', 'current.json'), 'utf8')).version).toBe('1.1.0')
     expect(states).toContain('downloading')
+  })
+
+  it('baixa pelo commit do branch release (manifesto e arquivos sempre batem)', async () => {
+    const dir = join(tmpdir(), `upd-${Math.random()}`)
+    const u = new Updater(dir, '1.0.2', server('1.1.0', { 'main/main.js': 'pinned' }, false, true), () => {})
+    expect((await u.check()).state).toBe('ready')
+    expect(readFileSync(join(dir, 'updates', '1.1.0', 'main', 'main.js'), 'utf8')).toBe('pinned')
   })
 
   it('não faz nada se já está na mais nova', async () => {
