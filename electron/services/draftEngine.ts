@@ -589,7 +589,7 @@ export function suggestBans(
     personal: personal[r.cid] ? { wins: personal[r.cid].wins, losses: personal[r.cid].games - personal[r.cid].wins } : null,
     reason: own(r.cid)?.hard
       ? `Te dá trabalho${r.worst ? ` e countera ${champs[r.worst.key]?.name ?? 'sua pool'}` : ''}`
-      : r.worst ? `Countera ${champs[r.worst.key]?.name ?? 'sua pool'} (${r.worst.wr.toFixed(1)}%)` : 'Você costuma perder para ele',
+      : r.worst ? `Countera ${champs[r.worst.key]?.name ?? 'sua pool'} (${r.worst.wr.toFixed(1).replace('.', ',')}%)` : 'Você costuma perder para ele',
   }))
 }
 

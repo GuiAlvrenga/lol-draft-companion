@@ -308,8 +308,9 @@ export function buildChampionPage(i: PageInput): ChampionPage {
   if (early.games >= 3 && late.games >= 3) {
     const e = early.wins / early.games
     const l = late.wins / late.games
-    if (l - e >= 0.15) durationTip = 'Você escala bem: segure o começo e jogue pelo fim.'
-    else if (e - l >= 0.15) durationTip = 'Você ganha mais em partidas curtas: pressione cedo e tente fechar o jogo.'
+    // Só elogia a fase em que você ganha pelo menos metade: 25% no fim, mesmo melhor que 0% no começo, não é escalar bem.
+    if (l - e >= 0.15 && l >= 0.5) durationTip = 'Você escala bem: segure o começo e jogue pelo fim.'
+    else if (e - l >= 0.15 && e >= 0.5) durationTip = 'Você ganha mais em partidas curtas: pressione cedo e tente fechar o jogo.'
   }
 
   const avgWr = i.counters?.avgWr ?? i.overview?.avgWr ?? 50

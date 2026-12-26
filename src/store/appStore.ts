@@ -6,7 +6,6 @@ import type {
   DraftState,
   Lane,
   LcuStatus,
-  PersonalStats,
   MatchRecord,
   PoolEntry,
   Settings,
@@ -26,7 +25,6 @@ interface AppState {
   championsByKey: Record<string, ChampionSummary>
   lcu: LcuStatus | null
   dataStatus: DataStatus | null
-  personal: PersonalStats
   draft: DraftState | null
   poolRef: Record<string, { lane: Lane; wr: number; games: number }>
   builds: ChampionBuilds | null
@@ -50,7 +48,6 @@ interface AppState {
   moveEntry(championKey: string, tier: Tier, beforeKey?: string): Promise<void>
   updateSettings(patch: Partial<Settings>): Promise<void>
   refreshData(): Promise<void>
-  loadPersonalStats(): Promise<void>
   loadPoolRef(): Promise<void>
   setNote(key: string, text: string): Promise<void>
   selectPlayer(index: number): Promise<void>
@@ -71,7 +68,6 @@ export const useApp = create<AppState>((set, get) => ({
   championsByKey: {},
   lcu: null,
   dataStatus: null,
-  personal: {},
   draft: null,
   poolRef: {},
   builds: null,
@@ -115,13 +111,7 @@ export const useApp = create<AppState>((set, get) => ({
     api().store.onChange((d) => set({ data: d }))
     api().overlay.onMatchEnded((rec) => set({ lastMatch: rec, screen: 'history' }))
 
-    api().lcu.onStatus((s) => {
-      const wasConnected = get().lcu?.connected
-      set({ lcu: s })
-      if (s.connected && !wasConnected) void get().loadPersonalStats()
-      // Ao fim de uma partida, atualiza o WR pessoal.
-      if (s.phase === 'EndOfGame') void get().loadPersonalStats()
-    })
+    api().lcu.onStatus((s) => set({ lcu: s }))
     api().data.onStatus(async (s) => {
       const prevVersion = get().dataStatus?.version
       set({ dataStatus: s })
@@ -132,7 +122,6 @@ export const useApp = create<AppState>((set, get) => ({
         void get().loadStatic()
       }
     })
-    if (lcu.connected) void get().loadPersonalStats()
   },
 
   setScreen(screen) {
@@ -227,14 +216,6 @@ export const useApp = create<AppState>((set, get) => ({
 
   async refreshData() {
     await api().data.refresh()
-  },
-
-  async loadPersonalStats() {
-    try {
-      set({ personal: await api().lcu.getPersonalStats() })
-    } catch {
-      // sem histórico disponível: mantém o que havia
-    }
   },
 }))
 

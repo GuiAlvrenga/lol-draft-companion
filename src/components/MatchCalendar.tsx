@@ -38,7 +38,7 @@ export function MatchCalendar({ matches, onOpen }: { matches: MatchRecord[]; onO
   const select = 'rounded-md border border-border bg-base/60 px-2 py-1 text-[12px] outline-none focus:border-gold/50'
 
   return (
-    <section className="col-span-2 rounded-xl border border-border bg-surface/60 p-4">
+    <section className="rounded-xl border border-border bg-surface/60 p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
         <button type="button" aria-label="Mês anterior" onClick={() => move(-1)} className="rounded p-1 text-gold hover:bg-gold/15">
           <ChevronLeft size={15} />

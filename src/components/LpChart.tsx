@@ -30,7 +30,7 @@ export function LpChart({ history }: { history: MatchRecord[] }) {
 
   if (days.length === 0) {
     return (
-      <section className="col-span-2 rounded-xl border border-border bg-surface/60 p-4">
+      <section className="rounded-xl border border-border bg-surface/60 p-4">
         {header}
         <p className="text-[12.5px] text-muted">Jogue uma ranqueada com o app aberto: o PDL de cada partida entra aqui, com um ponto por dia.</p>
       </section>
@@ -56,7 +56,7 @@ export function LpChart({ history }: { history: MatchRecord[] }) {
   const h = hover !== null ? days[hover] : null
 
   return (
-    <section className="col-span-2 rounded-xl border border-border bg-surface/60 p-4">
+    <section className="rounded-xl border border-border bg-surface/60 p-4">
       {header}
       <div className="mb-2 flex items-baseline gap-3 text-[12.5px]">
         <span className="font-semibold">{days.at(-1)!.rank}</span>
@@ -70,7 +70,7 @@ export function LpChart({ history }: { history: MatchRecord[] }) {
           {ticks.map((t) => (
             <g key={t}>
               <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--color-border)" strokeWidth={1} />
-              <text x={PAD.l - 6} y={y(t) + 3.5} textAnchor="end" fontSize={10} fill="var(--color-muted)">
+              <text x={PAD.l - 6} y={y(t) + 3.5} textAnchor="end" fontSize={14} fill="var(--color-muted)">
                 {ladderLabel(t)}
               </text>
             </g>
@@ -81,7 +81,7 @@ export function LpChart({ history }: { history: MatchRecord[] }) {
             <g key={d.day}>
               <circle cx={x(i)} cy={y(d.value)} r={hover === i ? 5 : 4} fill="var(--color-gold)" stroke="var(--color-surface)" strokeWidth={2} />
               {(i === 0 || i === days.length - 1 || days.length <= 8) && (
-                <text x={x(i)} y={H - 8} textAnchor="middle" fontSize={10} fill="var(--color-muted)">
+                <text x={x(i)} y={H - 8} textAnchor={i > 0 && i === days.length - 1 ? 'end' : 'middle'} fontSize={14} fill="var(--color-muted)">
                   {d.label}
                 </text>
               )}

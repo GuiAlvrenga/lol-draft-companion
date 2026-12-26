@@ -136,7 +136,7 @@ export type OverlayBlocks = Record<OverlayBlockId, boolean>
 export const OVERLAY_BLOCKS: { id: OverlayBlockId; label: string }[] = [
   { id: 'build', label: 'Build core e inicial' },
   { id: 'shopping', label: 'Lista de compras' },
-  { id: 'runes', label: 'Runas ativas' },
+  { id: 'runes', label: 'Runas ativas (até 1:30 de jogo)' },
   { id: 'skills', label: 'Ordem de skills' },
   { id: 'spike', label: 'Power spike' },
   { id: 'lane', label: 'Você vs oponente de lane' },
@@ -435,11 +435,6 @@ export interface DataStatus {
   championCount: number
   itemCount: number
   cacheBytes: number
-}
-
-/** Desempenho pessoal por campeão (partidas recentes vindas da LCU). */
-export interface PersonalStats {
-  [championKey: string]: { games: number; wins: number }
 }
 
 // ---------------------------------------------------------------------------
@@ -959,7 +954,6 @@ export interface CompanionApi {
   lcu: {
     getStatus(): Promise<LcuStatus>
     onStatus(cb: (status: LcuStatus) => void): () => void
-    getPersonalStats(): Promise<PersonalStats>
   }
   draft: {
     getState(): Promise<DraftState | null>

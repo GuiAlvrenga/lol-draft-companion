@@ -121,11 +121,10 @@ export function ChampionScreen() {
   )
 }
 
-function Card({ n, title, right, children, className = '' }: { n?: number; title: string; right?: ReactNode; children: ReactNode; className?: string }) {
+function Card({ title, right, children, className = '' }: { title: string; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`rounded-xl border border-border bg-surface p-4 ${className}`}>
       <div className="mb-3 flex items-center gap-2">
-        {n !== undefined && <span className="grid h-5 w-5 place-items-center rounded-full bg-gold text-[11px] font-bold text-base">{n}</span>}
         <h3 className="text-[12px] font-semibold uppercase tracking-[0.1em] text-muted">{title}</h3>
         {right && <div className="ml-auto text-[11.5px] text-muted">{right}</div>}
       </div>
@@ -156,7 +155,7 @@ function Overview({ page, csTarget }: { page: ChampionPage; csTarget: number }) 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr]">
       <div className="space-y-4">
-        <Card n={1} title="Seus números vs a média no elo">
+        <Card title="Seus números vs a média no elo">
           <div className="grid grid-cols-3 gap-2.5">
             <Stat label="Win rate" value={pctBr(mine.wr)} {...diffSub(mine.wr, elo?.wr, '%')} />
             <Stat label="KDA" value={mine.kda === null ? '—' : br(mine.kda)} {...diffSub(mine.kda, elo?.kda)} />
@@ -179,7 +178,7 @@ function Overview({ page, csTarget }: { page: ChampionPage; csTarget: number }) 
             Ouro, mortes e CS aos 10 só existem nas partidas que o app acompanhou ao vivo. Elo: {elo ? `${br(elo.games, 0)} partidas no Lolalytics` : 'sem dados agora'}.
           </p>
         </Card>
-        <Card n={2} title="Evolução" right={page.evolution.length ? `últimas ${page.evolution.length} partidas` : undefined}>
+        <Card title="Evolução" right={page.evolution.length ? `últimas ${page.evolution.length} partidas` : undefined}>
           {page.evolution.length < 3 ? (
             <div className="py-4 text-[12.5px] text-muted">Aparece a partir de 3 partidas.</div>
           ) : (
@@ -195,7 +194,7 @@ function Overview({ page, csTarget }: { page: ChampionPage; csTarget: number }) 
             </div>
           )}
         </Card>
-        <Card n={3} title="Por duração da partida">
+        <Card title="Por duração da partida">
           <div className="space-y-2">
             {page.durations.map((d) => {
               const wr = d.games ? (d.wins / d.games) * 100 : null
@@ -218,10 +217,10 @@ function Overview({ page, csTarget }: { page: ChampionPage; csTarget: number }) 
         </Card>
       </div>
       <div className="space-y-4">
-        <Card n={4} title="O que você erra">
+        <Card title="O que você erra">
           <InsightList items={page.weaknesses} empty={page.fewGames ? 'Aparece a partir de 5 partidas.' : 'Nada que fique abaixo da média. Boa!'} />
         </Card>
-        <Card n={5} title="Pontos fortes">
+        <Card title="Pontos fortes">
           <InsightList items={page.strengths} empty={page.fewGames ? 'Aparece a partir de 5 partidas.' : 'Ainda nada acima da média do elo.'} />
         </Card>
         <BanCard page={page} />
@@ -302,7 +301,7 @@ function MatchupRows({ rows, empty, mineLabel = true }: { rows: PageMatchupRow[]
 function BanCard({ page }: { page: ChampionPage }) {
   const champs = useApp((s) => s.championsByKey)
   return (
-    <Card n={10} title="Bans sugeridos">
+    <Card title="Bans sugeridos">
       {page.bans.length ? (
         <div className="flex gap-3">
           {page.bans.map((b) => (
@@ -327,18 +326,18 @@ function Matchups({ page }: { page: ChampionPage }) {
   const header = <span>você · WR no elo · jogos</span>
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Card n={7} title="Seus counters" right={header}>
+      <Card title="Seus counters" right={header}>
         <MatchupRows rows={page.counters} empty="Sem dados do elo para essa rota agora." />
       </Card>
-      <Card n={8} title="Forte contra" right={header}>
+      <Card title="Forte contra" right={header}>
         <MatchupRows rows={page.strongAgainst} empty="Sem dados do elo para essa rota agora." />
       </Card>
-      <Card n={9} title={page.synergy ? `Sinergia com ${page.synergy.lane === 'UTILITY' ? 'suportes' : page.synergy.lane === 'BOTTOM' ? 'ADCs' : laneLong[page.synergy.lane]}` : 'Sinergias'} right={header}>
+      <Card title={page.synergy ? `Sinergia com ${page.synergy.lane === 'UTILITY' ? 'suportes' : page.synergy.lane === 'BOTTOM' ? 'ADCs' : laneLong[page.synergy.lane]}` : 'Sinergias'} right={header}>
         <MatchupRows rows={page.synergy?.rows ?? []} empty="Sem dados de sinergia para essa rota." />
       </Card>
       <BanCard page={page} />
       {page.enemyAdcs.length > 0 && (
-        <Card n={19} title="Contra os ADCs mais comuns" className="lg:col-span-2" right={page.myRange ? `seu alcance: ${page.myRange}` : undefined}>
+        <Card title="Contra os ADCs mais comuns" className="lg:col-span-2" right={page.myRange ? `seu alcance: ${page.myRange}` : undefined}>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             {page.enemyAdcs.map((e) => (
               <div key={e.championKey} className="flex gap-2.5 rounded-lg bg-surface-2/50 p-2.5">
@@ -377,7 +376,7 @@ function Builds({ page, sd, championKey }: { page: ChampionPage; sd: StaticData 
   }
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Card n={6} title="Sua build vs a que mais ganha" className="lg:col-span-2">
+      <Card title="Sua build vs a que mais ganha" className="lg:col-span-2">
         {page.builds.length ? (
           <div className="space-y-2">
             {page.builds.map((b) => (
@@ -401,7 +400,7 @@ function Builds({ page, sd, championKey }: { page: ChampionPage; sd: StaticData 
         <p className="mt-2.5 text-[11px] text-muted">As suas builds saem dos itens no fim das partidas (a partir de 2 jogos com a mesma combinação).</p>
       </Card>
 
-      <Card n={14} title="Power spikes (elo)">
+      <Card title="Power spikes (elo)">
         {page.spikes ? (
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-2">
@@ -430,7 +429,7 @@ function Builds({ page, sd, championKey }: { page: ChampionPage; sd: StaticData 
         )}
       </Card>
 
-      <Card n={13} title="Compras com o seu ouro">
+      <Card title="Compras com o seu ouro">
         {page.shopping.length ? (
           <div className="space-y-1.5">
             {page.shopping.map((s) => (
@@ -448,7 +447,7 @@ function Builds({ page, sd, championKey }: { page: ChampionPage; sd: StaticData 
         )}
       </Card>
 
-      <Card n={12} title="Sua build favorita" className="lg:col-span-2">
+      <Card title="Sua build favorita" className="lg:col-span-2">
         {fav ? (
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex gap-1.5">
@@ -480,13 +479,13 @@ function Guide({ page, sd, championId, name }: { page: ChampionPage; sd: StaticD
       {championId === 'Kaisa' && <KaisaGuide sd={sd} />}
       {championId === 'Aphelios' && <ApheliosGuide />}
       {guide && championId !== 'Kaisa' && championId !== 'Aphelios' && (
-        <Card n={18} title={guide.title}>
+        <Card title={guide.title}>
           <GuideLines lines={guide.lines} />
         </Card>
       )}
       {stack && <StackGuide page={page} championId={championId} />}
       {page.myRange !== null && page.lane === 'BOTTOM' && page.enemyAdcs.length > 0 && (
-        <Card n={15} title="Alcance vs os ADCs mais comuns">
+        <Card title="Alcance vs os ADCs mais comuns">
           <div className="space-y-1.5 text-[12.5px]">
             <RangeRow label={name} range={page.myRange} diff={null} mine />
             {page.enemyAdcs
@@ -550,7 +549,7 @@ function KaisaGuide({ sd }: { sd: StaticData | null }) {
   ]
   return (
     <>
-      <Card n={16} title="Kai'Sa: evolução">
+      <Card title="Kai'Sa: evolução">
         <div className="space-y-2.5">
           {rows.map((r) => (
             <div key={r.skill} className="rounded-lg bg-surface-2/50 px-3 py-2">
@@ -574,7 +573,7 @@ function KaisaGuide({ sd }: { sd: StaticData | null }) {
         </div>
         <p className="mt-2.5 text-[11px] text-muted">Na partida, o overlay mostra quanto falta e qual dessas peças fecha cada evolução. Os requisitos são lidos do Data Dragon a cada patch.</p>
       </Card>
-      <Card n={16} title="Qual evolução fechar primeiro">
+      <Card title="Qual evolução fechar primeiro">
         <div className="space-y-2 text-[13px]">
           <div className="flex items-center justify-between rounded-lg bg-surface-2/50 px-3 py-2">
             <span>Build de AD (Mata-Cráquens)</span>
@@ -597,7 +596,7 @@ function ApheliosGuide() {
   const g = championGuide('Aphelios')!
   return (
     <>
-      <Card n={17} title="Aphelios: a fila das armas">
+      <Card title="Aphelios: a fila das armas">
         <div className="space-y-1.5">
           {APHELIOS_WEAPONS.map((w, i) => (
             <div key={w.id} className="flex gap-2.5 rounded-lg bg-surface-2/50 px-3 py-2 text-[12.5px]">
@@ -612,7 +611,7 @@ function ApheliosGuide() {
           <GuideLines lines={g.lines} />
         </div>
       </Card>
-      <Card n={17} title="Combinações">
+      <Card title="Combinações">
         <div className="space-y-2">
           {g.combos!.map((c) => (
             <div key={c.label} className="rounded-lg bg-surface-2/50 px-3 py-2 text-[12.5px]">
@@ -635,7 +634,6 @@ function StackGuide({ page, championId }: { page: ChampionPage; championId: stri
   const openSettings = useApp((s) => s.openSettings)
   return (
     <Card
-      n={20}
       title={`Metas de ${def.unit}`}
       className="lg:col-span-2"
       right={
@@ -735,7 +733,7 @@ function Notes({ championKey, name }: { championKey: string; name: string }) {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Card n={11} title={`Notas ${deName(name)}`} right={state === 'saving' ? 'salvando…' : state === 'saved' ? 'salvo' : undefined}>
+      <Card title={`Notas ${deName(name)}`} right={state === 'saving' ? 'salvando…' : state === 'saved' ? 'salvo' : undefined}>
         <textarea
           value={text}
           onChange={(e) => onChange(e.target.value)}

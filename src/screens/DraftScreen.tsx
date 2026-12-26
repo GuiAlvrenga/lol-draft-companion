@@ -7,20 +7,25 @@ import { LanePlanCard } from '../components/LanePlanCard'
 import { OpponentRecord } from '../components/OpponentRecord'
 import { PickBoard } from '../components/PickBoard'
 import { Badge, ChampionIcon } from '../components/ui'
-import { laneLabel, laneLong, verdictLabel, verdictTone } from '../lib/format'
+import { dec, laneLabel, laneLong, pct, verdictLabel, verdictTone } from '../lib/format'
 import { useApp } from '../store/appStore'
 
 export function DraftScreen() {
   const draft = useApp((s) => s.draft)
   if (!draft) return <EmptyDraft />
   if (draft.mode && draft.mode !== 'SR') return <SimpleModeDraft draft={draft} />
+  const locked = draft.allies.some((s) => s.isMe && s.championKey && !s.hover)
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
       <TeamBar draft={draft} />
-      <div className="flex min-h-0 flex-1 gap-4">
-        <Recommendations draft={draft} />
-        <MatchupDetails draft={draft} />
-      </div>
+      {locked ? (
+        <LockedDraft draft={draft} />
+      ) : (
+        <div className="flex min-h-0 flex-1 gap-4">
+          <Recommendations draft={draft} />
+          <MatchupDetails draft={draft} />
+        </div>
+      )}
     </div>
   )
 }
@@ -111,7 +116,7 @@ function TeamBar({ draft }: { draft: DraftState }) {
   return (
     <section className="relative shrink-0 rounded-xl border border-gold/25 bg-surface/70">
       {draft.demo && <DemoBanner />}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-stretch">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch">
         {/* Seu time */}
         <div className="px-4 pb-3 pt-2.5">
           <div className="mb-2 flex items-center gap-3">
@@ -198,7 +203,7 @@ function Slot({ slot, side, matchup, draft }: { slot: DraftSlot; side: 'ally' | 
   const highlight = slot.isMe ? 'border-gold bg-gold/10' : slot.isLaneOpponent ? 'border-negative/60 bg-negative/5' : 'border-transparent'
 
   return (
-    <div className="relative flex w-[92px] flex-col items-center">
+    <div className="relative flex w-[92px] min-w-0 flex-col items-center">
       <div className={`relative flex w-full flex-col items-center rounded-lg border px-1 pb-1.5 pt-2 ${highlight}`}>
         {slot.isMe && <span className="absolute -top-2 rounded bg-gold px-1.5 text-[9.5px] font-bold text-base">VOCÊ</span>}
         <div className="relative">
@@ -224,7 +229,7 @@ function Slot({ slot, side, matchup, draft }: { slot: DraftSlot; side: 'ally' | 
       {/* Indicador de matchup da rota (aliados) */}
       {side === 'ally' && matchup && matchup.verdict !== 'UNKNOWN' && (
         <span className="mt-1">
-          <Badge tone={verdictTone[matchup.verdict]}>{matchup.wr?.toFixed(1)}%</Badge>
+          <Badge tone={verdictTone[matchup.verdict]}>{pct(matchup.wr)}</Badge>
         </span>
       )}
 
@@ -373,6 +378,71 @@ function Recommendations({ draft }: { draft: DraftState }) {
 // ---------------------------------------------------------------------------
 // Detalhes da matchup
 
+function MatchupHeader({ draft, children }: { draft: DraftState; children?: React.ReactNode }) {
+  const champs = useApp((s) => s.championsByKey)
+  const focus = draft.focus
+  const ally = focus?.allyKey ? champs[focus.allyKey] : undefined
+  const enemy = focus?.enemyKey ? champs[focus.enemyKey] : undefined
+  return (
+    <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+      <h2 className="text-[19px] font-semibold">
+        {ally?.name ?? 'Seu campeão'} <span className="text-muted">vs</span> {enemy?.name ?? '?'}
+        <span className="ml-2 text-[14px] font-normal text-muted">• {draft.myLane ? `${laneLong[draft.myLane]} Matchup` : 'Rota indefinida'}</span>
+      </h2>
+      {focus && (
+        <Badge tone={verdictTone[focus.verdict]}>
+          {verdictLabel(focus.verdict, ally?.name ?? null, enemy?.name ?? null)}
+          {focus.wr !== null && ` (${dec(focus.wr)}%)`}
+        </Badge>
+      )}
+      {focus && focus.games > 0 && <span className="text-[11.5px] text-muted">{focus.games.toLocaleString('pt-BR')} jogos</span>}
+      {draft.loadingStats && <Loader2 size={14} className="animate-spin text-muted" />}
+      {children}
+    </header>
+  )
+}
+
+/** Depois de travar: a build e o Importar primeiro; ao lado, a sua nota e a sua rota. */
+function LockedDraft({ draft }: { draft: DraftState }) {
+  const [pool, setPool] = useState(false)
+  const champs = useApp((s) => s.championsByKey)
+  const allyKey = draft.focus?.allyKey ?? null
+  const enemyKey = draft.focus?.enemyKey ?? null
+  return (
+    <div className="flex min-h-0 flex-1 gap-4">
+      {pool && <Recommendations draft={draft} />}
+      <section className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+        <MatchupHeader draft={draft}>
+          <button type="button" aria-expanded={pool} onClick={() => setPool(!pool)} className="ml-auto rounded-lg border border-border px-3 py-1.5 text-[12.5px] text-muted hover:text-text">
+            {pool ? 'Esconder a sua pool' : 'Ver a sua pool'}
+          </button>
+        </MatchupHeader>
+        <BuildPanel enemyName={enemyKey ? (champs[enemyKey]?.name ?? null) : null} />
+        <LanePlanFor allyKey={allyKey} enemyKey={enemyKey} />
+        {/* Com a pool aberta não sobra largura para a coluna da direita: ela desce para cá. */}
+        {pool && <LaneAside draft={draft} />}
+        <TeamMatchups matchups={draft.matchups} />
+        <XrayCard ally={draft.xray.ally} enemy={draft.xray.enemy} />
+      </section>
+      {!pool && (
+        <aside className="flex w-[360px] shrink-0 flex-col gap-4 overflow-y-auto pr-1 xl:w-[430px]">
+          <LaneAside draft={draft} />
+        </aside>
+      )}
+    </div>
+  )
+}
+
+function LaneAside({ draft }: { draft: DraftState }) {
+  return (
+    <>
+      <NoteCard allyKey={draft.focus?.allyKey ?? null} enemyKey={draft.focus?.enemyKey ?? null} />
+      {draft.botLane && <BotLaneCard bot={draft.botLane} />}
+      {draft.opponentRecord && <OpponentRecord record={draft.opponentRecord} note={null} />}
+    </>
+  )
+}
+
 function MatchupDetails({ draft }: { draft: DraftState }) {
   const champs = useApp((s) => s.championsByKey)
   const focus = draft.focus
@@ -381,20 +451,7 @@ function MatchupDetails({ draft }: { draft: DraftState }) {
 
   return (
     <section className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-      <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
-        <h2 className="text-[19px] font-semibold">
-          {ally?.name ?? 'Seu campeão'} <span className="text-muted">vs</span> {enemy?.name ?? '?'}
-          <span className="ml-2 text-[14px] font-normal text-muted">• {draft.myLane ? `${laneLong[draft.myLane]} Matchup` : 'Rota indefinida'}</span>
-        </h2>
-        {focus && (
-          <Badge tone={verdictTone[focus.verdict]}>
-            {verdictLabel(focus.verdict, ally?.name ?? null, enemy?.name ?? null)}
-            {focus.wr !== null && ` (${focus.wr.toFixed(1)}%)`}
-          </Badge>
-        )}
-        {focus && focus.games > 0 && <span className="text-[11.5px] text-muted">{focus.games.toLocaleString('pt-BR')} jogos</span>}
-        {draft.loadingStats && <Loader2 size={14} className="animate-spin text-muted" />}
-      </header>
+      <MatchupHeader draft={draft} />
 
       {draft.opponentRecord && <OpponentRecord record={draft.opponentRecord} note={ally ? `${ally.key}:${draft.opponentRecord.enemyKey}` : null} />}
 
@@ -439,7 +496,7 @@ function TeamMatchups({ matchups }: { matchups: MatchupInfo[] }) {
                 ) : (
                   <span className={m.verdict === 'ALLY' ? 'text-positive' : m.verdict === 'ENEMY' ? 'text-negative' : 'text-gold'}>
                     {m.verdict === 'ALLY' ? 'Favorável' : m.verdict === 'ENEMY' ? 'Desfavorável' : 'Skill Matchup'}{' '}
-                    <span className="tabular-nums">{m.wr?.toFixed(1)}%</span>
+                    <span className="tabular-nums">{pct(m.wr)}</span>
                   </span>
                 )}
               </div>

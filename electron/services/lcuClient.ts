@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import https from 'node:https'
 import { join } from 'node:path'
 import WebSocket from 'ws'
-import type { GameflowPhase, LcuStatus, PersonalStats, RankSnapshot, RunePage } from '../../shared/types'
+import type { GameflowPhase, LcuStatus, RankSnapshot, RunePage } from '../../shared/types'
 import type { LcuTimeline } from './matchDetail'
 import { SR_QUEUES, type LcuGameDetail, type LcuGameSummary } from './matchImport'
 
@@ -419,30 +419,6 @@ export class LcuClient {
     }
     const itemSets = [...(current.itemSets ?? []).filter((s) => s.uid !== uid), set]
     await this.request('PUT', path, { ...current, itemSets, timestamp: Date.now() })
-  }
-
-  /** Vitórias/derrotas por campeão nas últimas ~100 partidas de Summoner's Rift. */
-  async getPersonalStats(): Promise<PersonalStats> {
-    if (!this.status.connected) return {}
-    const stats: PersonalStats = {}
-    type Match = { queueId: number; participants: { championId: number; stats: { win: boolean } }[] }
-    for (let beg = 0; beg < 100; beg += 20) {
-      const res = await this.request<{ games: { games: Match[] } }>(
-        'GET',
-        `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=${beg}&endIndex=${beg + 20}`,
-      ).catch(() => null)
-      const games = res?.games?.games ?? []
-      for (const g of games) {
-        const me = g.participants?.[0]
-        if (!me || !SR_QUEUES.has(g.queueId)) continue
-        const key = String(me.championId)
-        const s = (stats[key] ??= { games: 0, wins: 0 })
-        s.games++
-        if (me.stats?.win) s.wins++
-      }
-      if (games.length < 20) break
-    }
-    return stats
   }
 
   /** Id da conta que está no cliente agora (perguntado na hora, porque você pode ter trocado de conta). */

@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Check, History, NotebookPen, Trash2, Trophy } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { analyzeMatch, avgOf, baseline, csPerMin, kdaOf } from '../../shared/analysis'
 import { mainAccountId, matchesOf } from '../../shared/accounts'
 import { mergeMatches } from '../../shared/personal'
@@ -13,7 +13,7 @@ import { MatchXray } from '../components/MatchXray'
 import { WeeklyGoalCard } from '../components/WeeklyGoalCard'
 import { ItemIcon } from '../components/build'
 import { ChampionIcon } from '../components/ui'
-import { laneLabel } from '../lib/format'
+import { dec, laneLabel } from '../lib/format'
 import { useApp } from '../store/appStore'
 import { stackDef, stackTargets, targetAt } from '../../shared/stackTargets'
 
@@ -22,6 +22,7 @@ export function HistoryScreen() {
   const { data, championsByKey, lastMatch, setScreen, openChampion } = useApp()
   const history = data?.history ?? []
   const csTarget = data?.settings.csTarget ?? 7
+  const [tab, setTab] = useState<HistoryTab>('list')
   const [confirm, setConfirm] = useState(false)
   // Partida aberta pelo calendário ou pela lista; sem nenhuma, mostra a que acabou agora.
   const [opened, setOpened] = useState<number | null>(null)
@@ -35,7 +36,16 @@ export function HistoryScreen() {
   const counted = useMemo(() => matchesOf(all, viewId, mainId), [all, viewId, mainId])
   const shown = (opened !== null ? all.find((h) => h.at === opened) : undefined) ?? (lastMatch ? (all.find((h) => h.at === lastMatch.at) ?? lastMatch) : null)
   const isLast = shown !== null && shown.at === lastMatch?.at
+  // Acabou uma partida com o Histórico aberto em outra parte: volta para a análise dela.
+  const lastAt = lastMatch?.at
+  useEffect(() => {
+    if (lastAt === undefined) return
+    setTab('list')
+    setOpened(null)
+  }, [lastAt])
   const open = (m: MatchRecord) => {
+    // A análise abre em Partidas, também quando o clique vem do calendário.
+    setTab('list')
     setOpened(m.at)
     top.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -48,8 +58,26 @@ export function HistoryScreen() {
       <div className="mb-5 flex items-center gap-3">
         <div>
           <h1 className="text-xl font-semibold">Histórico</h1>
-          <p className="text-[12.5px] text-muted">Partidas registradas com o app aberto e as suas últimas do cliente do LoL. Clique em uma para ver a análise.</p>
+          <p className="text-[12.5px] text-muted">Clique em uma partida para ver a análise.</p>
         </div>
+        {all.length > 0 && (
+          <div className="ml-6 flex gap-1.5">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={tab === t.id}
+                onClick={() => {
+                  setTab(t.id)
+                  top.current?.scrollTo({ top: 0 })
+                }}
+                className={`whitespace-nowrap rounded-lg border px-3.5 py-2 text-[13px] font-medium ${tab === t.id ? 'border-gold/60 bg-gold/10 text-gold' : 'border-border text-muted hover:text-text'}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
         {all.length > 0 && (
           <button
             type="button"
@@ -62,11 +90,9 @@ export function HistoryScreen() {
         )}
       </div>
 
-      <WeeklyGoalCard matches={all} />
+      {tab === 'list' && <WeeklyGoalCard matches={all} />}
 
-      {shown && <PostGame key={shown.at} rec={shown} last={isLast} history={all} csTarget={csTarget} onNote={() => setScreen('notes')} />}
-
-      <AccountBar accounts={accounts} mainId={mainId} viewId={viewId} games={(id) => matchesOf(all, id, mainId).length} onView={setPicked} />
+      {tab === 'list' && shown && <PostGame key={shown.at} rec={shown} last={isLast} history={all} csTarget={csTarget} onNote={() => setScreen('notes')} />}
 
       {all.length === 0 ? (
         <div className="grid place-items-center rounded-xl border border-dashed border-border py-16 text-center text-[13px] text-muted">
@@ -74,47 +100,68 @@ export function HistoryScreen() {
           Nenhuma partida ainda. Abra o cliente do LoL para ler as antigas; as novas entram sozinhas com o app aberto.
         </div>
       ) : (
-        <div className="grid grid-cols-[1fr_1fr] gap-4">
-          <MatchCalendar key={viewId ?? ''} matches={counted} onOpen={open} />
-          <LpChart history={counted} />
-          <section className="rounded-xl border border-border bg-surface/60 p-4">
-            <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por campeão</h3>
-            <StatTable
-              rows={byChampion}
-              render={(key) => (
-                <button type="button" title="Abrir a página do campeão" onClick={() => openChampion(key)} className="hover:text-gold">
-                  <Champ k={key} />
-                </button>
-              )}
-            />
-          </section>
-          <section className="rounded-xl border border-border bg-surface/60 p-4">
-            <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por matchup</h3>
-            <StatTable
-              rows={byMatchup}
-              render={(key) => {
-                const [a, e] = key.split(':')
-                return (
-                  <span className="flex items-center gap-1.5">
-                    <Champ k={a} /> <span className="text-muted">vs</span> <Champ k={e} />
-                  </span>
-                )
-              }}
-            />
-          </section>
-          <section className="col-span-2 rounded-xl border border-border bg-surface/60 p-4">
-            <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Últimas partidas</h3>
-            <div className="flex flex-col gap-1.5">
-              {all.slice(0, 40).map((h) => (
-                <MatchRow key={h.at} h={h} smurf={h.account && h.account !== mainId ? (accounts.find((a) => a.id === h.account)?.name ?? null) : null} onOpen={() => open(h)} />
-              ))}
+        <>
+          {tab === 'pdl' && (
+            <>
+              <AccountBar accounts={accounts} mainId={mainId} viewId={viewId} games={(id) => matchesOf(all, id, mainId).length} onView={setPicked} />
+              <div className="grid grid-cols-2 items-start gap-4">
+                <MatchCalendar key={viewId ?? ''} matches={counted} onOpen={open} />
+                <LpChart history={counted} />
+              </div>
+            </>
+          )}
+          {tab === 'champs' && (
+            <div className="grid grid-cols-2 items-start gap-4">
+              <section className="rounded-xl border border-border bg-surface/60 p-4">
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por campeão</h3>
+                <StatTable
+                  rows={byChampion}
+                  render={(key) => (
+                    <button type="button" title="Abrir a página do campeão" onClick={() => openChampion(key)} className="hover:text-gold">
+                      <Champ k={key} />
+                    </button>
+                  )}
+                />
+              </section>
+              <section className="rounded-xl border border-border bg-surface/60 p-4">
+                <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por matchup</h3>
+                <StatTable
+                  rows={byMatchup}
+                  render={(key) => {
+                    const [a, e] = key.split(':')
+                    return (
+                      <span className="flex items-center gap-1.5">
+                        <Champ k={a} /> <span className="text-muted">vs</span> <Champ k={e} />
+                      </span>
+                    )
+                  }}
+                />
+              </section>
             </div>
-          </section>
-        </div>
+          )}
+          {tab === 'list' && (
+            <section className="rounded-xl border border-border bg-surface/60 p-4">
+              <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Últimas partidas</h3>
+              <div className="flex flex-col gap-1.5">
+                {all.slice(0, 40).map((h) => (
+                  <MatchRow key={h.at} h={h} smurf={h.account && h.account !== mainId ? (accounts.find((a) => a.id === h.account)?.name ?? null) : null} onOpen={() => open(h)} />
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
     </div>
   )
 }
+
+type HistoryTab = 'list' | 'pdl' | 'champs'
+
+const TABS: { id: HistoryTab; label: string }[] = [
+  { id: 'list', label: 'Partidas' },
+  { id: 'pdl', label: 'PDL e calendário' },
+  { id: 'champs', label: 'Campeões e matchups' },
+]
 
 type Metric = { label: string; value: number | null; avg: number | null; better: 'up' | 'down'; fmt: (v: number) => string }
 
@@ -136,17 +183,17 @@ function PostGame({ rec, last, history, csTarget, onNote }: { rec: MatchRecord; 
   const pct = (v: number) => `${Math.round(v * 100)}%`
   const visionPerMin = (h: MatchRecord) => (typeof h.vision === 'number' && h.durationSec ? h.vision / (h.durationSec / 60) : null)
   const metrics: Metric[] = [
-    { label: 'CS/min', value: cpm, avg: avgOf(base.list, csPerMin), better: 'up', fmt: (v) => v.toFixed(1) },
-    { label: 'KDA', value: kda, avg: avgOf(base.list, kdaOf), better: 'up', fmt: (v) => v.toFixed(1) },
+    { label: 'CS/min', value: cpm, avg: avgOf(base.list, csPerMin), better: 'up', fmt: (v) => dec(v) },
+    { label: 'KDA', value: kda, avg: avgOf(base.list, kdaOf), better: 'up', fmt: (v) => dec(v) },
     ...(sr
       ? ([
           { label: 'CS aos 10 min', value: rec.cs10 ?? null, avg: avgOf(base.list, (h) => h.cs10), better: 'up', fmt: (v: number) => String(Math.round(v)) },
-          { label: 'Mortes até 10 min', value: rec.deaths10 ?? null, avg: avgOf(base.list, (h) => h.deaths10), better: 'down', fmt: (v: number) => v.toFixed(v % 1 ? 1 : 0) },
+          { label: 'Mortes até 10 min', value: rec.deaths10 ?? null, avg: avgOf(base.list, (h) => h.deaths10), better: 'down', fmt: (v: number) => dec(v, v % 1 ? 1 : 0) },
           { label: 'Ouro vs oponente (10 min)', value: rec.goldDiff10 ?? null, avg: avgOf(base.list, (h) => h.goldDiff10), better: 'up', fmt: gold },
           { label: 'Ouro vs oponente (fim)', value: rec.goldDiff ?? null, avg: avgOf(base.list, (h) => h.goldDiff), better: 'up', fmt: gold },
           { label: 'Participação em abates', value: rec.killShare ?? null, avg: avgOf(base.list, (h) => h.killShare), better: 'up', fmt: pct },
           { label: 'Parte do dano do time', value: rec.damageShare ?? null, avg: avgOf(base.list, (h) => h.damageShare), better: 'up', fmt: pct },
-          { label: 'Visão por minuto', value: visionPerMin(rec), avg: avgOf(base.list, visionPerMin), better: 'up', fmt: (v: number) => v.toFixed(1) },
+          { label: 'Visão por minuto', value: visionPerMin(rec), avg: avgOf(base.list, visionPerMin), better: 'up', fmt: (v: number) => dec(v) },
         ] as Metric[])
       : []),
   ]
@@ -308,7 +355,9 @@ function StackInput({ rec, championId }: { rec: MatchRecord; championId: string 
 
 function MetricBox({ m, csTarget }: { m: Metric; csTarget: number | null }) {
   const diff = m.value !== null && m.avg !== null ? m.value - m.avg : null
-  const good = diff === null || Math.abs(diff) < 1e-9 ? null : m.better === 'up' ? diff > 0 : diff < 0
+  // O que aparece igual na tela conta como igual (0,7 contra 0,7 não é "pior").
+  const same = m.value !== null && m.avg !== null && m.fmt(m.value) === m.fmt(m.avg)
+  const good = diff === null || same ? null : m.better === 'up' ? diff > 0 : diff < 0
   return (
     <div className="rounded-lg border border-border bg-surface/60 px-3 py-2">
       <div className="text-[10.5px] uppercase tracking-wide text-muted">{m.label}</div>
@@ -322,7 +371,7 @@ function MetricBox({ m, csTarget }: { m: Metric; csTarget: number | null }) {
         )}
       </div>
       <div className="text-[11px] tabular-nums text-muted">
-        {m.avg !== null ? `média ${m.fmt(m.avg)}` : m.value === null ? 'sem esse dado' : 'sem média ainda'}
+        {same ? 'igual à média' : m.avg !== null ? `média ${m.fmt(m.avg)}` : m.value === null ? 'sem esse dado' : 'sem média ainda'}
         {csTarget !== null && ` • meta ${csTarget}`}
       </div>
     </div>
@@ -367,7 +416,7 @@ function MatchRow({ h, smurf, onOpen }: { h: MatchRecord; smurf: string | null; 
         ))}
       </span>
       <span className="w-[96px] shrink-0 text-right text-[11.5px] leading-snug tabular-nums text-muted">
-        {csPerMin(h).toFixed(1)} CS/min
+        {dec(csPerMin(h))} CS/min
         <br />
         {Math.round(h.durationSec / 60)} min
       </span>

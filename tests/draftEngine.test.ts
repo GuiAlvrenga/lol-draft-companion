@@ -164,7 +164,7 @@ describe('pontuação com dados reais (Azir mid)', () => {
 
     const bans = suggestBans([t1], 'MIDDLE', view, new Set(), champs)
     expect(bans).toHaveLength(3)
-    expect(bans[0].reason).toMatch(/^Countera Azir \(\d+\.\d%\)$/)
+    expect(bans[0].reason).toMatch(/^Countera Azir \(\d+,\d%\)$/)
   })
 
   it('Tier 3 ganha bônus só com a condição cumprida', () => {
