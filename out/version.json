@@ -1,0 +1,66 @@
+{
+  "version": "1.9.0",
+  "builtAt": "2026-12-26T18:44:11.982Z",
+  "files": [
+    {
+      "path": "main/main.js",
+      "size": 407912,
+      "sha256": "a46b23985d7e70329b53a433f2768ef4cf9e695f2bf18c16cd9f89d6b87c9eb8"
+    },
+    {
+      "path": "preload/preload.cjs",
+      "size": 5225,
+      "sha256": "a09425d9efe9ddb4a68a2e5e84d252ec3def25f9f4aa82a43f07b15c2c3f3eb2"
+    },
+    {
+      "path": "renderer/assets/index-CO5ZfUGh.js",
+      "size": 1221795,
+      "sha256": "03588d5641a731e2e75fe7093ec472a26532f3a7f4762384bfb73c3ccb37190e"
+    },
+    {
+      "path": "renderer/assets/index-DCgR8VRy.css",
+      "size": 66889,
+      "sha256": "76743729c150fc66b1d314674f8d75d98b2ccbb83e090a5d25d6ccfd7a1c715f"
+    },
+    {
+      "path": "renderer/assets/inter-cyrillic-ext-wght-normal-msQlbvh4.woff2",
+      "size": 25988,
+      "sha256": "3dbdfc81234bd786067d769931f1d0906c68d28680f642b5a3f2de7b46abb0fe"
+    },
+    {
+      "path": "renderer/assets/inter-cyrillic-wght-normal-2agz58b6.woff2",
+      "size": 18780,
+      "sha256": "1edcfd00add24ab7d3d5615c581ebcfcb05f18490679092d25ed39551dba086c"
+    },
+    {
+      "path": "renderer/assets/inter-greek-ext-wght-normal-B3KD7d9_.woff2",
+      "size": 11332,
+      "sha256": "9f4d457df581f97116a801ebbb317f42fd18c15362ac63622dcd783d757de798"
+    },
+    {
+      "path": "renderer/assets/inter-greek-wght-normal-Cya7PFu9.woff2",
+      "size": 18908,
+      "sha256": "3200c2fa36ae1ea9bf3090889e9c3fb97cab4422df551400eb46c2dca3c93ae3"
+    },
+    {
+      "path": "renderer/assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2",
+      "size": 85164,
+      "sha256": "8bfb02595f5ea5b0869793008207c2b3cd9f8bebb4760c53f761c23c5d80b110"
+    },
+    {
+      "path": "renderer/assets/inter-latin-wght-normal-B-_oQOMI.woff2",
+      "size": 48368,
+      "sha256": "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90"
+    },
+    {
+      "path": "renderer/assets/inter-vietnamese-wght-normal-DhWuCktV.woff2",
+      "size": 10300,
+      "sha256": "b3d4ae8f6a279afbc6693def1554dfdd725aa35e3fef0ded09e227c644a858be"
+    },
+    {
+      "path": "renderer/index.html",
+      "size": 529,
+      "sha256": "c51375bba7b49e0f094c970932ccc4ac735917f70b34a13cc4c4682719a2b04e"
+    }
+  ]
+}
