@@ -45,6 +45,12 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.6.1
+
+- **Item inicial na faixa**: no começo da partida a faixa mostra os itens iniciais da build (Doran's, poções) em verde até você comprar. Antes ela já apontava para uma peça do primeiro item grande.
+- **Últimas partidas** (Histórico): verde ou vermelho pelo resultado, o seu campeão com o oponente no canto, KDA, itens do fim da partida e PDL com seta.
+- Correção: o botão Auto-Accept não fica mais em cima do aviso "LoL Conectado".
+
 ## Novidades da 1.6.0
 
 - **Rever suas mortes** (Histórico): lista de cada morte com o minuto e o campeão. Um clique abre o replay 20 s antes, pela Replay API oficial da Riot. Para pular sozinho, clique em **Ativar** uma vez: o app põe `EnableReplayApi=1` no `game.cfg` e guarda uma cópia do arquivo. Nunca abre na fila nem em partida.

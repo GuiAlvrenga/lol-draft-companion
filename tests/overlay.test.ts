@@ -134,7 +134,7 @@ describe('OverlayService', () => {
   }
   const player = { id: 'p1', kind: 'Mono', playRate: 0.8, proStreamer: null, vsComp: null, name: 'Faker', tag: 'KR1', alias: null, region: 'KR', tier: 'CHALLENGER', lp: 1500, games: 300, winRate: 58, rank: 1, build }
 
-  function setup(live: { allGameData(): Promise<LiveGameData | null> }) {
+  function setup(live: { allGameData(): Promise<LiveGameData | null> }, data = sd) {
     const loaded = { championKey: '268', lane: 'MIDDLE', players: [player], loading: false, error: null }
     const builds = {
       lastLocked: null,
@@ -154,7 +154,7 @@ describe('OverlayService', () => {
       stats as never,
       builds as never,
       () => champs,
-      async () => sd,
+      async () => data,
       () => ({ '268:134': 'Respeitar o lvl 6' }),
       (s) => states.push(s),
       (g) => games.push(g),
@@ -180,6 +180,26 @@ describe('OverlayService', () => {
     expect(s.situational.map((x) => x.itemId)).toEqual([3157, 3135, 3102])
     expect(s.players[0].label).toBe('Faker • Mono • KR Desafiante')
     expect(s.powerSpike).toContain('Syndra')
+  })
+
+  it('no começo da partida, pede os itens iniciais e não uma peça do primeiro item', async () => {
+    const sdStart: StaticData = { ...sd, items: { ...sd.items, '1056': { ...sd.items['3089'], gold: 400, from: [] }, '1052': { ...sd.items['3089'], gold: 400, from: [] }, '6655': { ...sd.items['6655'], from: [1052] } } }
+    const at = (gameTime: number, items: number[], gold: number): LiveGameData => ({
+      ...game,
+      gameData: { ...game.gameData!, gameTime },
+      activePlayer: { ...game.activePlayer!, currentGold: gold },
+      allPlayers: game.allPlayers!.map((p) => (p.championName === 'Azir' ? { ...p, items: items.map((itemID) => ({ ...game.allPlayers![0].items[0], itemID, count: 1 })) } : p)),
+    })
+    let data = at(15, [], 500)
+    const { svc, states } = setup({ allGameData: async () => data }, sdStart)
+    await svc.refresh()
+    expect(states.at(-1)!.shopping).toMatchObject({ kind: 'start', parts: [{ id: 1056, status: 'first' }] })
+    expect(states.at(-1)!.buyAlert).toBeNull()
+    // Comprou o inicial: volta a olhar para o primeiro item da build.
+    data = at(30, [1056], 400)
+    await svc.refresh()
+    expect(states.at(-1)!.shopping?.kind).toBe('item')
+    expect(states.at(-1)!.buyAlert).toEqual({ itemId: 1052, full: false })
   })
 
   it('avisa quando a partida acaba', async () => {
