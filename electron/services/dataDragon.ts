@@ -249,6 +249,11 @@ export class DataDragon {
     return spells.slice(0, 4).map((sp, i) => ({ key: 'QWER'[i], name: sp.name, image: sp.image.full }))
   }
 
+  async passive(championId: string): Promise<{ name: string; image: string } | null> {
+    const p = (await this.championFile(championId))?.data[championId]?.passive
+    return p ? { name: p.name, image: p.image.full } : null
+  }
+
   /** Valor de um efeito de habilidade no rank 1 (ex.: requisitos de evolução da Kai'Sa). */
   async spellEffect(championId: string, spell: number, effect: number): Promise<number | null> {
     const json = await this.championFile(championId)
@@ -340,7 +345,7 @@ function mimeFor(file: string): string {
 }
 
 interface ChampionFile {
-  data: Record<string, { spells: { name: string; image: { full: string }; effect?: (number[] | null)[] }[] }>
+  data: Record<string, { passive?: { name: string; image: { full: string } }; spells: { name: string; image: { full: string }; effect?: (number[] | null)[] }[] }>
 }
 
 async function dirSize(dir: string): Promise<number> {

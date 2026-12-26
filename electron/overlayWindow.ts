@@ -155,7 +155,7 @@ export class OverlayWindow {
     const scale = this.getSettings().overlayScale
     // A faixa ganha espaço para o cantinho do ADC inimigo e para o saldo da dupla de bot.
     const blocks = this.getSettings().overlayBlocks
-    const extra = (blocks?.enemyAdc === false ? 0 : 170) + (blocks?.botDuo === false ? 0 : 64) + (blocks?.champGuide === false ? 0 : this.guideExtra)
+    const extra = (blocks?.enemyAdc === false ? 0 : 210) + (blocks?.champGuide === false ? 0 : this.guideExtra)
     const base = mode === 'full' ? FULL : { ...COMPACT, width: COMPACT.width + extra }
     const size = { width: Math.round(base.width * scale), height: Math.round(base.height * scale) }
     const pos = this.positionFor(mode)

@@ -4,6 +4,7 @@ import {
   DEFAULT_OVERLAY_BLOCKS,
   DEFAULT_SETTINGS,
   STATS_TIERS,
+  type Account,
   type BuildStyleId,
   type FavoriteBuild,
   type MatchRecord,
@@ -16,6 +17,7 @@ import {
   type WeeklyGoal,
   type WeeklyGoalId,
 } from '../../shared/types'
+import { upsertAccount } from '../../shared/accounts'
 import { GOAL_IDS } from '../../shared/goal'
 
 /**
@@ -103,6 +105,28 @@ export class LocalStore {
 
   clearHistory(): void {
     this.data = { ...this.data, history: [], imported: [], importSince: Date.now() }
+    this.save()
+  }
+
+  /** A conta que entrou no cliente. */
+  seeAccount(acc: Account): void {
+    const accounts = upsertAccount(this.data.accounts, acc)
+    if (accounts === this.data.accounts) return
+    this.data = { ...this.data, accounts }
+    this.save()
+  }
+
+  setMainAccount(id: string): void {
+    if (!this.data.accounts.some((a) => a.id === id)) return
+    this.data = { ...this.data, mainAccount: id }
+    this.save()
+  }
+
+  /** Diz de qual conta são as partidas já guardadas (as que aparecem no histórico dela no cliente). */
+  tagAccount(gameIds: number[], account: string): void {
+    const ids = new Set(gameIds)
+    if (!this.data.imported.some((r) => r.gameId && ids.has(r.gameId) && r.account !== account)) return
+    this.data = { ...this.data, imported: this.data.imported.map((r) => (r.gameId && ids.has(r.gameId) ? { ...r, account } : r)) }
     this.save()
   }
 
@@ -249,7 +273,15 @@ export function normalize(raw: Partial<StoreData>): StoreData {
     styles,
     championNotes,
     goal: normalizeGoal(raw.goal),
+    accounts: normalizeAccounts(raw.accounts),
+    mainAccount: typeof raw.mainAccount === 'string' ? raw.mainAccount : null,
   }
+}
+
+function normalizeAccounts(raw: unknown): Account[] {
+  return (Array.isArray(raw) ? (raw as Account[]) : [])
+    .filter((a) => a && typeof a.id === 'string' && a.id)
+    .map((a) => ({ id: a.id, name: String(a.name ?? ''), tag: String(a.tag ?? ''), icon: Number(a.icon) || 0 }))
 }
 
 /** Metas de acúmulo: 4 números (10, 15, 20 e 30 min) por campeão. */

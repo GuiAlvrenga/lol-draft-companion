@@ -92,6 +92,12 @@ export async function discoverCredentials(installPath: string): Promise<LcuCrede
   }
 }
 
+type Summoner = { gameName: string; tagLine: string; profileIconId: number; puuid?: string }
+
+function toSummoner(s: Summoner): NonNullable<LcuStatus['summoner']> {
+  return { gameName: s.gameName, tagLine: s.tagLine, profileIconId: s.profileIconId, puuid: s.puuid || null }
+}
+
 export class LcuClient {
   private creds: LcuCredentials | null = null
   private ws: WebSocket | null = null
@@ -214,12 +220,12 @@ export class LcuClient {
     try {
       const [phase, summoner, region] = await Promise.all([
         this.request<GameflowPhase>('GET', '/lol-gameflow/v1/gameflow-phase'),
-        this.request<{ gameName: string; tagLine: string; profileIconId: number }>('GET', '/lol-summoner/v1/current-summoner').catch(() => null),
+        this.request<Summoner>('GET', '/lol-summoner/v1/current-summoner').catch(() => null),
         this.request<{ region: string }>('GET', '/riotclient/region-locale').catch(() => null),
       ])
       this.setStatus({
         phase,
-        summoner: summoner ? { gameName: summoner.gameName, tagLine: summoner.tagLine, profileIconId: summoner.profileIconId } : null,
+        summoner: summoner ? toSummoner(summoner) : null,
         region: region?.region ?? null,
       })
       this.watchQueue(phase)
@@ -244,8 +250,7 @@ export class LcuClient {
       const rc = data as ReadyCheck
       if (rc.state === 'InProgress' && rc.playerResponse === 'None') this.maybeAutoAccept()
     } else if (uri === '/lol-summoner/v1/current-summoner' && data) {
-      const s = data as { gameName: string; tagLine: string; profileIconId: number }
-      this.setStatus({ summoner: { gameName: s.gameName, tagLine: s.tagLine, profileIconId: s.profileIconId } })
+      this.setStatus({ summoner: toSummoner(data as Summoner) })
     }
   }
 
@@ -438,6 +443,12 @@ export class LcuClient {
       if (games.length < 20) break
     }
     return stats
+  }
+
+  /** Id da conta que está no cliente agora (perguntado na hora, porque você pode ter trocado de conta). */
+  async getAccountId(): Promise<string | null> {
+    const s = await this.request<Summoner>('GET', '/lol-summoner/v1/current-summoner').catch(() => null)
+    return s?.puuid || null
   }
 
   /** Últimas ~60 partidas (resumo) e o detalhe de uma, para o seu histórico contra cada campeão. */

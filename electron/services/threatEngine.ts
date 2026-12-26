@@ -145,6 +145,7 @@ export function buildThreats(data: LiveGameData, champs: ChampionSummary[], sd: 
         level: p.level,
         goldDiff: Math.round(gold - avg),
         profile: profileOf(champ, p.items.map((i) => i.itemID), sd),
+        heals: champ ? traitsFor(champ).flags.includes('heal') : false,
         items,
       }
     })

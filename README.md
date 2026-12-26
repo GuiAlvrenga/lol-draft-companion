@@ -45,6 +45,13 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.7.0
+
+- **Suas contas** (Histórico): o app identifica cada conta que entra no cliente. O calendário e a evolução de PDL mostram só a principal; clicar em uma smurf mostra as partidas dela. A estrela troca a principal. As partidas antigas (as últimas 60 de cada conta) são separadas quando a conta entra uma vez com o app aberto. Tudo fica no seu computador.
+- **Radar com os 5 inimigos** (overlay): clicar em um abre duas dicas curtas contra o campeão e como ele está na partida (ouro, CS, cura).
+- **Objetivos com os ícones do LoL** (overlay): dragões por tipo e o que falta para a alma, Barão, Arauto, Vastilarvas, torres e inibidores. Os próximos objetivos viraram retratos com um anel que enche até nascer.
+- **Faixa**: ícones no lugar dos textos, o KDA dos dois com o retrato de cada um e o minion azul ou vermelho conforme o seu lado do mapa. O saldo da dupla fica só no painel.
+
 ## Novidades da 1.6.1
 
 - **Item inicial na faixa**: no começo da partida a faixa mostra os itens iniciais da build (Doran's, poções) em verde até você comprar. Antes ela já apontava para uma peça do primeiro item grande.

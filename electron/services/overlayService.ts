@@ -328,6 +328,7 @@ export class OverlayService {
       objectives: sr ? objectives(data, me) : null,
       upcoming: sr && !loading ? upcomingObjectives(data, me) : null,
       mode,
+      side: me.team === 'ORDER' ? 'BLUE' : me.team === 'CHAOS' ? 'RED' : null,
       lanePlan: sr ? (builds?.lanePlan ?? null) : null,
       enemyAdc: sr ? (() => {
         const adc = enemyCarry(data, me, champs)

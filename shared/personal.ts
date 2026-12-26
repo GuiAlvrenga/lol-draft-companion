@@ -8,7 +8,7 @@ export function mergeMatches(history: MatchRecord[], imported: MatchRecord[]): M
   const own = history.map((h) => {
     const i = imported.find((x) => same(h, x))
     return i
-      ? { ...h, gameId: h.gameId ?? i.gameId, win: h.win ?? i.win, gold: h.gold ?? i.gold, damage: i.damage, damageShare: i.damageShare, killShare: i.killShare, vision: i.vision }
+      ? { ...h, account: h.account ?? i.account, gameId: h.gameId ?? i.gameId, win: h.win ?? i.win, gold: h.gold ?? i.gold, damage: i.damage, damageShare: i.damageShare, killShare: i.killShare, vision: i.vision }
       : h
   })
   return [...own, ...extra].sort((a, b) => b.at - a.at)
