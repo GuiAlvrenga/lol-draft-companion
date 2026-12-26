@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Bell,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -30,8 +31,10 @@ import type { BuildSwap, ChampionSummary, DuoSide, LaneSide, ObjectiveCount, Ove
 import { DEFAULT_SETTINGS } from '../../shared/types'
 import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { LanePlanCard } from '../components/LanePlanCard'
+import { DragonIcon, LolIcon, type LolIconId } from '../components/lolIcons'
 import { championIcon } from '../lib/dd'
 import { clock, laneLabel, verdictLabel } from '../lib/format'
+import { counterTips } from '../../shared/counterTips'
 import { formatMinute } from '../../shared/stackTargets'
 import type { OverlayChampGuide } from '../../shared/types'
 
@@ -117,10 +120,11 @@ export function OverlayApp() {
     }
   }, [])
 
-  // Dados do patch (itens, runas) e habilidades do seu campeão.
+  // Dados do patch (itens, runas) e habilidades do seu campeão e dos inimigos.
+  const enemyKeys = (state?.threats ?? []).map((t) => t.championKey).sort().join(',')
   useEffect(() => {
     void window.companion.data.getStatic().then((s) => s && setSd(s))
-  }, [myKey])
+  }, [myKey, enemyKeys])
 
   const settings = store?.settings ?? DEFAULT_SETTINGS
   useEffect(() => {
@@ -210,17 +214,17 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
           </>
         ) : buy ? (
           <>
-            <span className="buy-glow shrink-0 rounded-md border-2 border-positive bg-positive/20 p-px">
+            <span title={buy.full ? 'Dá para fechar o item agora' : 'Dá para comprar esta peça agora'} className="buy-glow shrink-0 rounded-md border-2 border-positive bg-positive/20 p-px">
               <ItemIcon id={buy.itemId} sd={sd} size={30} />
-            </span>
-            <span className="truncate text-[12px] font-semibold text-positive">
-              {buy.full ? 'Pode comprar!' : 'Dá pra comprar'}
             </span>
           </>
         ) : state.nextItem ? (
           <>
             <ItemIcon id={state.nextItem.id} sd={sd} size={30} />
-            <span className="text-[12px] tabular-nums text-gold">Falta: {state.nextItem.missing.toLocaleString('pt-BR')}</span>
+            <span className="flex items-center gap-1 text-[12.5px] font-semibold tabular-nums text-gold" title="Ouro que falta para o próximo item">
+              <LolIcon id="gold" size={18} />
+              {state.nextItem.missing.toLocaleString('pt-BR')}
+            </span>
           </>
         ) : (
           <span className="text-[12px] text-muted">{state.build ? 'Build completa' : 'Carregando build…'}</span>
@@ -240,22 +244,19 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
       {state.cs && blocks.cs && (
         <>
           <span className="h-8 w-px bg-border" />
-          <span className={`whitespace-nowrap text-[12px] tabular-nums ${state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-muted'}`} title={`Meta: ${state.cs.target} CS/min`}>
-            {state.cs.perMin.toFixed(1)} CS/min
+          <span
+            className={`flex items-center gap-1 whitespace-nowrap text-[13px] font-semibold tabular-nums ${state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-text'}`}
+            title={`CS por minuto. Meta: ${state.cs.target}`}
+          >
+            <LolIcon id={state.side === 'RED' ? 'minionRed' : 'minionBlue'} size={24} />
+            {state.cs.perMin.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
           </span>
         </>
       )}
       {blocks.champGuide && state.champGuide && <GuideStrip g={state.champGuide} sd={sd} />}
       {blocks.enemyAdc && state.enemyAdc && (
         <>
-          <span className="h-8 w-px bg-border" />
           <EnemyAdc adc={state.enemyAdc} me={state.lane?.me ?? null} champs={champs} sd={sd} />
-        </>
-      )}
-      {blocks.botDuo && state.botDuo && (
-        <>
-          <span className="h-8 w-px bg-border" />
-          <DuoSaldo duo={state.botDuo} />
         </>
       )}
       <button
@@ -290,6 +291,8 @@ function FullPanel({
   const enemy = state.enemyKey ? champs[state.enemyKey] : undefined
   const build = state.build
   const player = state.players[state.playerIndex]
+  // Radar: um inimigo aberto por vez, para caber na tela.
+  const [openThreat, setOpenThreat] = useState<string | null>(null)
   const verdictTone =
     state.verdict === 'ALLY' ? 'border-positive/40 text-positive' : state.verdict === 'ENEMY' ? 'border-negative/40 text-negative' : 'border-gold/40 text-gold'
 
@@ -341,9 +344,7 @@ function FullPanel({
         </div>
 
         {blocks.enemyAdc && state.enemyAdc && (
-          <div className="flex shrink-0 items-center rounded-lg border border-negative/30 bg-negative/[0.06] px-2 py-1">
-            <EnemyAdc adc={state.enemyAdc} me={state.lane?.me ?? null} champs={champs} sd={sd} />
-          </div>
+          <EnemyAdc adc={state.enemyAdc} me={state.lane?.me ?? null} champs={champs} sd={sd} small />
         )}
 
         <div className="flex items-center gap-1">
@@ -481,9 +482,21 @@ function FullPanel({
           {blocks.radar && (
             <Section icon={<Crosshair size={13} />} title={state.loading ? "Radar de Ameaças (pela comp)" : "Radar de Ameaças (ao vivo)"}>
               <div className="flex flex-col gap-1.5">
-                {state.threats.slice(0, 3).map((t, i) => (
-                  <ThreatRow key={`${t.championKey}-${i}`} t={t} top={i === 0 && !state.loading} loading={Boolean(state.loading)} champ={champs[t.championKey]} sd={sd} />
-                ))}
+                {state.threats.map((t, i) => {
+                  const id = t.championKey || t.name
+                  return (
+                    <ThreatRow
+                      key={id}
+                      t={t}
+                      top={i === 0 && !state.loading}
+                      open={openThreat === id}
+                      onToggle={() => setOpenThreat(openThreat === id ? null : id)}
+                      state={state}
+                      champ={champs[t.championKey]}
+                      sd={sd}
+                    />
+                  )
+                })}
                 {state.threats.length === 0 && <Muted>Aguardando dados da partida…</Muted>}
               </div>
             </Section>
@@ -526,8 +539,8 @@ function FullPanel({
 
           {blocks.timers && state.upcoming && state.upcoming.length > 0 && (
             <Section icon={<Timer size={13} />} title="Próximos objetivos">
-              <div className="flex flex-wrap gap-1.5">
-                {state.upcoming.map((o) => (
+              <div className="flex justify-around gap-1">
+                {state.upcoming.slice(0, 5).map((o) => (
                   <ObjectiveTimer key={o.id} o={o} gameTime={state.gameTime} boxed />
                 ))}
               </div>
@@ -771,23 +784,46 @@ const DRAGON_PT: Record<string, string> = {
   Elder: 'Ancião',
 }
 
+/** Um time por linha (verde = você): dragões por tipo, com o que falta para a alma, e o resto em número. */
 function Objectives({ ally, enemy }: { ally: ObjectiveCount; enemy: ObjectiveCount }) {
-  const row = (label: string, o: ObjectiveCount, tone: string) => (
-    <div className="flex items-center gap-2.5 text-[11.5px]">
-      <span className={`w-[58px] font-medium ${tone}`}>{label}</span>
-      <span title={o.dragons.map((d) => DRAGON_PT[d] ?? d).join(', ') || 'nenhum'}>Dragões {o.dragons.length}</span>
-      <span>Barão {o.barons}</span>
-      <span>Arauto {o.heralds}</span>
-      <span>Larvas {o.grubs}</span>
-      <span>Torres {o.towers}</span>
-      {o.inhibs > 0 && <span>Inib. {o.inhibs}</span>}
-    </div>
+  const count = (id: LolIconId, n: number, name: string) => (
+    <span className="flex items-center gap-0.5" title={`${name}: ${n}`}>
+      <LolIcon id={id} size={25} off={n === 0} />
+      <span className={`text-[13.5px] font-semibold ${n === 0 ? 'text-muted/50' : ''}`}>{n}</span>
+    </span>
   )
+  const row = (label: string, o: ObjectiveCount, tone: string) => {
+    const dragons = o.dragons.filter((d) => d !== 'Elder')
+    const elders = o.dragons.length - dragons.length
+    return (
+      <div aria-label={label} className={`flex items-center justify-between rounded-lg border-l-4 bg-base/60 py-1 pl-2 pr-2.5 ${tone}`}>
+        <span className="flex items-center">
+          {dragons.slice(0, 4).map((d, i) => (
+            <DragonIcon key={i} type={d} size={27} title={DRAGON_PT[d] ?? d} />
+          ))}
+          {Array.from({ length: Math.max(0, 4 - dragons.length) }, (_, i) => (
+            <LolIcon key={`f${i}`} id="dragon" size={27} off title="Falta para a alma" />
+          ))}
+          {elders > 0 && (
+            <span className="ml-1 flex items-center text-[13.5px] font-semibold" title={`Dragão Ancião: ${elders}`}>
+              <DragonIcon type="Elder" size={27} />
+              {elders}
+            </span>
+          )}
+        </span>
+        {count('baron', o.barons, 'Barão')}
+        {count('herald', o.heralds, 'Arauto')}
+        {count('grub', o.grubs, 'Vastilarvas')}
+        {count('tower', o.towers, 'Torres')}
+        {count('inhibitor', o.inhibs, 'Inibidores')}
+      </div>
+    )
+  }
   return (
     <Section icon={<Flag size={13} />} title="Objetivos">
-      <div className="space-y-1 tabular-nums">
-        {row('Seu time', ally, 'text-gold')}
-        {row('Inimigo', enemy, 'text-negative')}
+      <div className="space-y-1.5 tabular-nums">
+        {row('Seu time', ally, 'border-l-positive')}
+        {row('Inimigo', enemy, 'border-l-negative')}
       </div>
     </Section>
   )
@@ -804,52 +840,83 @@ function EnemyAdc({
   me,
   champs,
   sd,
+  small = false,
 }: {
   adc: NonNullable<OverlayState['enemyAdc']>
   me: LaneSide | null
   champs: Record<string, ChampionSummary>
   sd: StaticData | null
+  small?: boolean
 }) {
   const champ = champs[adc.championKey]
+  const mine = me ? champs[me.championKey] : undefined
   const diff = me ? me.itemGold - adc.itemGold : null
-  const kda = (p: LaneSide) => (
-    <span className="tabular-nums">
-      {p.kills}/<span className="text-negative">{p.deaths}</span>/{p.assists}
+  const side = (p: LaneSide, c: ChampionSummary | undefined, enemy: boolean) => (
+    <span className={`flex items-center ${small ? 'gap-1.5' : 'gap-2'} ${enemy ? 'flex-row-reverse text-right' : ''}`}>
+      <span className={`rounded-full border-2 ${enemy ? 'border-negative' : 'border-positive'}`}>
+        <ChampImg champ={c} version={sd?.version ?? null} size={small ? 26 : 32} round />
+      </span>
+      <span className="leading-tight">
+        <span className={`block font-semibold ${small ? 'text-[12px]' : 'text-[13.5px]'}`}>
+          {p.kills}
+          <span className="text-muted">/</span>
+          <span className="text-negative">{p.deaths}</span>
+          <span className="text-muted">/</span>
+          {p.assists}
+        </span>
+        <span className={`flex items-center gap-0.5 text-gold ${small ? 'text-[10.5px]' : 'text-[11.5px]'} ${enemy ? 'justify-end' : ''}`}>
+          <LolIcon id="gold" size={small ? 12 : 14} />
+          {shortGold(p.itemGold)}
+        </span>
+      </span>
     </span>
   )
   return (
     <div
-      className="flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+      className={`flex shrink-0 items-center whitespace-nowrap rounded-lg bg-base/60 tabular-nums ${small ? 'gap-1.5 border border-border px-2 py-1' : 'gap-2 px-2 py-1'}`}
       title={`ADC inimigo: ${champ?.name ?? '?'} • Nível ${adc.level} • ${adc.cs} CS • ${adc.itemGold.toLocaleString('pt-BR')} de ouro em itens${me ? `\nVocê: Nível ${me.level} • ${me.cs} CS • ${me.itemGold.toLocaleString('pt-BR')} de ouro em itens` : ''}`}
     >
-      <ChampImg champ={champ} version={sd?.version ?? null} size={26} round />
-      <div className="grid grid-cols-[auto_auto_auto] items-center gap-x-1.5 text-[11px] leading-tight">
-        <span className="text-muted">{champ?.name ?? 'ADC'}</span>
-        {kda(adc)}
-        <span className="tabular-nums text-gold">{shortGold(adc.itemGold)}</span>
-        {me && (
-          <>
-            <span className="text-muted">Você</span>
-            {kda(me)}
-            <span className={`tabular-nums font-semibold ${diff! > 0 ? 'text-positive' : diff! < 0 ? 'text-negative' : 'text-gold'}`}>
-              {shortGold(me.itemGold)} {diff ? `(${diff > 0 ? '+' : '−'}${shortGold(Math.abs(diff))})` : ''}
-            </span>
-          </>
-        )}
-      </div>
+      {me && side(me, mine, false)}
+      {diff !== null && (
+        <span className={`rounded-full px-1.5 py-px font-bold text-base ${small ? 'text-[10.5px]' : 'text-[11.5px]'} ${diff > 0 ? 'bg-positive' : diff < 0 ? 'bg-negative' : 'bg-muted'}`}>
+          {diff > 0 ? '+' : diff < 0 ? '−' : ''}
+          {shortGold(Math.abs(diff))}
+        </span>
+      )}
+      {side(adc, champ, true)}
     </div>
   )
 }
 
-/** "Dragão em 1:20" ou "Dragão VIVO" (o mesmo tempo que o placar do jogo mostra). */
+const FACES: Record<string, LolIconId> = { dragon: 'faceDragon', elder: 'elder', grubs: 'faceGrubs', herald: 'faceHerald', baron: 'faceBaron' }
+
+/** Retrato do objetivo com um anel que enche até ele nascer; verde = já está vivo (o mesmo tempo que o placar do jogo mostra). */
 function ObjectiveTimer({ o, gameTime, boxed = false }: { o: NonNullable<OverlayState['upcoming']>[number]; gameTime: number; boxed?: boolean }) {
   const left = o.spawnAt - gameTime
   const alive = left <= 0
-  const tone = alive ? 'text-positive' : left <= 60 ? 'text-gold' : 'text-text'
+  const color = alive ? 'var(--color-positive)' : left <= 60 ? 'var(--color-gold)' : 'var(--color-text)'
+  const size = boxed ? 50 : 38
+  const stroke = boxed ? 4 : 3.5
+  const r = (size - stroke) / 2
+  const len = 2 * Math.PI * r
+  const inhib = o.id.startsWith('inhib-')
+  const lane = inhib ? /\((.+)\)/.exec(o.label)?.[1] : null
+  const time = alive ? 'VIVO' : clock(left)
   return (
-    <span className={`flex items-center gap-1 whitespace-nowrap text-[12px] tabular-nums ${boxed ? 'rounded-md border border-border bg-surface/50 px-2 py-1' : ''}`}>
-      <span className="text-muted">{o.label}</span>
-      <span className={`font-semibold ${tone}`}>{alive ? 'VIVO' : clock(left)}</span>
+    <span className={`flex items-center whitespace-nowrap ${boxed ? 'min-w-[58px] flex-col gap-0.5' : 'gap-1.5'}`} title={alive ? `${o.label}: vivo` : `${o.label} em ${time}`}>
+      <span className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+        <LolIcon id={FACES[o.id] ?? 'inhibitor'} size={size - stroke * 2 - 2} round={!inhib} />
+        <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-border)" strokeWidth={stroke} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${len * (alive ? 1 : Math.min(1, Math.max(0.03, 1 - left / 300)))} ${len}`} />
+        </svg>
+      </span>
+      {(boxed || !alive) && (
+        <span className="text-[12.5px] font-semibold leading-tight tabular-nums" style={{ color }}>
+          {time}
+        </span>
+      )}
+      {boxed && lane && <span className={`text-[10px] leading-none ${o.label.startsWith('Seu') ? 'text-positive' : 'text-negative'}`}>{lane}</span>}
     </span>
   )
 }
@@ -867,35 +934,125 @@ function Alerts({ alerts, compact }: { alerts: OverlayState['alerts']; compact: 
   )
 }
 
-function ThreatRow({ t, top, loading, champ, sd }: { t: ThreatInfo; top: boolean; loading?: boolean; champ?: ChampionSummary; sd: StaticData | null }) {
+function ThreatRow({ t, top, open, onToggle, state, champ, sd }: { t: ThreatInfo; top: boolean; open: boolean; onToggle: () => void; state: OverlayState; champ?: ChampionSummary; sd: StaticData | null }) {
   const gold = t.goldDiff >= 0 ? `+${(t.goldDiff / 1000).toFixed(1)}k ouro` : `${(t.goldDiff / 1000).toFixed(1)}k ouro`
   return (
-    <div className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 ${top ? 'border-gold bg-gold/[0.07]' : 'border-border bg-surface/50'}`}>
-      <ChampImg champ={champ} version={sd?.version ?? null} size={30} round />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[12.5px] font-semibold">
-          {t.name} {t.lane && <span className="font-normal text-muted">({laneLabel[t.lane]})</span>}
-        </div>
-        <div className="truncate text-[11px] text-muted">
-          {loading ? (
-            t.profile
-          ) : (
-            <>
-              <span className="tabular-nums text-text/90">
-                {t.kills}/{t.deaths}/{t.assists}
-              </span>
-              {Math.abs(t.goldDiff) >= 300 && <span className={t.goldDiff > 0 ? 'text-gold' : ''}> • {gold}</span>} • {t.profile}
-            </>
-          )}
-        </div>
-      </div>
-      <div className="flex gap-1">
-        {t.items.slice(0, 3).map((id, i) => (
-          <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={22} />
-        ))}
-      </div>
+    <div className={`overflow-hidden rounded-lg border ${open || top ? 'border-gold' : 'border-border'}`}>
+      <button
+        type="button"
+        data-interactive
+        aria-expanded={open}
+        title={open ? 'Fechar as dicas' : `Como jogar contra ${t.name}`}
+        onClick={onToggle}
+        className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left hover:bg-gold/[0.1] ${open || top ? 'bg-gold/[0.07]' : 'bg-surface/50'}`}
+      >
+        <ChampImg champ={champ} version={sd?.version ?? null} size={30} round />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[12.5px] font-semibold">
+            {t.name} {t.lane && <span className="font-normal text-muted">({laneLabel[t.lane]})</span>}
+          </span>
+          <span className="block truncate text-[11px] text-muted">
+            {state.loading ? (
+              t.profile
+            ) : (
+              <>
+                <span className="tabular-nums text-text/90">
+                  {t.kills}/{t.deaths}/{t.assists}
+                </span>
+                {Math.abs(t.goldDiff) >= 300 && <span className={t.goldDiff > 0 ? 'text-gold' : ''}> • {gold}</span>} • {t.profile}
+              </>
+            )}
+          </span>
+        </span>
+        <span className="flex gap-1">
+          {t.items.slice(0, 3).map((id, i) => (
+            <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={22} />
+          ))}
+        </span>
+        <ChevronDown size={14} className={`shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <ThreatTips t={t} state={state} champ={champ} sd={sd} />}
     </div>
   )
+}
+
+/** Dicas curtas do inimigo aberto: o que evitar nas habilidades dele e como ele está nesta partida. */
+function ThreatTips({ t, state, champ, sd }: { t: ThreatInfo; state: OverlayState; champ?: ChampionSummary; sd: StaticData | null }) {
+  const tips = champ ? counterTips(champ.id) : []
+  const facts = threatFacts(t, state, sd)
+  const line = (key: string, icon: React.ReactNode, text: React.ReactNode) => (
+    <div key={key} className="flex items-center gap-2.5 text-[12.5px] leading-snug">
+      <span className="grid w-7 shrink-0 place-items-center">{icon}</span>
+      <span>{text}</span>
+    </div>
+  )
+  const label = 'text-[10px] font-semibold uppercase tracking-[0.1em] text-muted'
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-gold/40 bg-base/60 px-3 py-2">
+      {tips.length > 0 && <div className={label}>Como jogar contra</div>}
+      {tips.map((tip) =>
+        line(
+          tip.key,
+          tip.key === 'P' ? <PassiveIcon champKey={t.championKey} sd={sd} size={28} /> : <AbilityIcon champKey={t.championKey} skill={tip.key} sd={sd} size={28} />,
+          <>
+            <b className="text-gold">{tip.key === 'P' ? 'Passiva' : tip.key}</b> {tip.text}
+          </>,
+        ),
+      )}
+      {facts.length > 0 && <div className={`${label} mt-0.5`}>Nesta partida</div>}
+      {facts.map((f, i) => line(`f${i}`, f.icon, f.text))}
+      {!tips.length && !facts.length && <Muted>Ainda não há dicas para este campeão.</Muted>}
+    </div>
+  )
+}
+
+function PassiveIcon({ champKey, sd, size }: { champKey: string; sd: StaticData | null; size: number }) {
+  const p = sd?.passives?.[champKey]
+  if (!p || !sd)
+    return (
+      <span style={{ width: size, height: size }} className="flex items-center justify-center rounded bg-surface-2 text-[11px] font-bold text-gold">
+        P
+      </span>
+    )
+  return <img src={`dd://cdn/${sd.version}/img/passive/${p.image}`} alt={p.name} title={`Passiva • ${p.name}`} draggable={false} style={{ width: size, height: size }} className="rounded border border-border" />
+}
+
+/** Só fatos da partida (ouro, CS, cura, resistência); quem decide a jogada é você. */
+function threatFacts(t: ThreatInfo, state: OverlayState, sd: StaticData | null): { icon: React.ReactNode; text: React.ReactNode }[] {
+  if (state.loading) return []
+  const out: { icon: React.ReactNode; text: React.ReactNode }[] = []
+  const me = state.lane?.me ?? null
+  const rival = [state.lane?.enemy, state.enemyAdc].find((x) => x && x.championKey === t.championKey)
+  const done = `${t.items.length} ${t.items.length === 1 ? 'item pronto' : 'itens prontos'}`
+  if (me && rival) {
+    const d = me.itemGold - rival.itemGold
+    out.push({
+      icon: <LolIcon id="gold" size={22} />,
+      text: d === 0 ? 'Vocês têm o mesmo ouro em itens.' : <>Você está <b className={d > 0 ? 'text-positive' : 'text-negative'}>{shortGold(Math.abs(d))}</b> {d > 0 ? 'na frente' : 'atrás'} em itens.</>,
+    })
+    out.push({ icon: <LolIcon id={state.side === 'RED' ? 'minionRed' : 'minionBlue'} size={24} />, text: `Você tem ${me.cs} de CS e ${t.name} tem ${rival.cs}.` })
+  } else {
+    out.push({
+      icon: <LolIcon id="gold" size={22} />,
+      text:
+        Math.abs(t.goldDiff) < 300 ? `Está na média de ouro da partida, com ${done}.` : <>Está <b className={t.goldDiff > 0 ? 'text-negative' : 'text-positive'}>{shortGold(Math.abs(t.goldDiff))}</b> {t.goldDiff > 0 ? 'acima' : 'abaixo'} da média, com {done}.</>,
+    })
+  }
+  const tagged = (id: number, tag: string) => Boolean(sd?.items[String(id)]?.tags.includes(tag))
+  const pick = (tag: string) => [...(state.build?.coreItems ?? []), ...state.situational.map((s) => s.itemId), ...(state.build?.situational ?? [])].find((id) => tagged(id, tag))
+  if (t.heals || t.profile === 'Cura Alta') {
+    const has = state.owned.find((id) => tagged(id, 'AntiHeal'))
+    const item = has ?? pick('AntiHeal')
+    const name = item ? sd?.items[String(item)]?.name : null
+    out.push({
+      icon: item ? <ItemIcon id={item} sd={sd} size={26} /> : <LolIcon id="gold" size={22} off />,
+      text: has ? <>Se cura muito. O seu <b>{name}</b> já corta a cura.</> : name ? <>Se cura muito. <b>{name}</b> corta a cura.</> : 'Se cura muito. Itens de anti-cura cortam isso.',
+    })
+  } else if (t.profile === 'Tanque/Armadura') {
+    const item = pick('ArmorPenetration')
+    if (item) out.push({ icon: <ItemIcon id={item} sd={sd} size={26} />, text: <>Tem bastante armadura. <b>{sd?.items[String(item)]?.name}</b> fura parte dela.</> })
+  }
+  return out.slice(0, 3)
 }
 
 function NoteBox({ state, enemyName }: { state: OverlayState; enemyName: string | null }) {
@@ -973,20 +1130,6 @@ function GoldBar({ me, enemy }: { me: number; enemy: number }) {
     <span className="flex w-[64px] shrink-0 overflow-hidden rounded-full bg-negative/60" title={`Ouro estimado: você ${me} vs ${enemy}`}>
       <span className="h-1.5 bg-gold" style={{ width: `${mine}%` }} />
     </span>
-  )
-}
-
-/** Saldo de ouro em itens da sua dupla de bot contra a deles (faixa fina). */
-function DuoSaldo({ duo }: { duo: NonNullable<OverlayState['botDuo']> }) {
-  const diff = duo.ally.itemGold - duo.enemy.itemGold
-  return (
-    <div className="flex shrink-0 flex-col items-center whitespace-nowrap leading-tight" title="Ouro em itens da sua dupla de bot menos o da dupla deles">
-      <span className="text-[10.5px] text-muted">Dupla</span>
-      <span className={`text-[12px] font-semibold tabular-nums ${diff > 0 ? 'text-positive' : diff < 0 ? 'text-negative' : 'text-gold'}`}>
-        {diff > 0 ? '+' : diff < 0 ? '−' : ''}
-        {shortGold(Math.abs(diff))}
-      </span>
-    </div>
   )
 }
 

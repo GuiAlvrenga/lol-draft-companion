@@ -191,7 +191,7 @@ function onPhase(phase: GameflowPhase | null): void {
 }
 
 /** Elo antes da partida ranqueada (para calcular o PDL ganho/perdido no fim). */
-let rankBefore: { queue: 'SOLO' | 'FLEX'; before: RankSnapshot & { games: number } } | null = null
+let rankBefore: { queue: 'SOLO' | 'FLEX'; before: RankSnapshot & { games: number }; account: string | null } | null = null
 
 async function snapshotRank(): Promise<void> {
   rankBefore = null
@@ -201,7 +201,7 @@ async function snapshotRank(): Promise<void> {
   const ranked = await lcu.getRanked().catch(() => null)
   const before = ranked?.[queue]
   if (before) {
-    rankBefore = { queue, before }
+    rankBefore = { queue, before, account: currentAccount }
     log(`elo antes da partida: ${queue} ${before.tier} ${before.division} ${before.lp} PDL`)
   }
 }
@@ -239,28 +239,44 @@ async function championPage(key: string, wanted: Lane | null) {
 }
 
 let importing = false
+let importAgain = false
+/** Conta que está no cliente (continua valendo se o cliente fechar durante a partida). */
+let currentAccount: string | null = null
+let importedFor: string | null = null
 
 /** Lê do cliente as suas partidas antigas, para o ban e o alerta já funcionarem sem esperar jogos novos. */
 async function importHistory(): Promise<void> {
-  if (importing) return
+  if (importing) {
+    importAgain = true
+    return
+  }
   importing = true
   try {
     const dist = await matchupStats.laneDistribution()
+    const account = await lcu.getAccountId()
+    const games = await lcu.getRecentGames()
+    // Trocou de conta no meio da leitura: não dá para saber de quem são; a troca já pede outra leitura.
+    if ((await lcu.getAccountId()) !== account) return
+    if (account) store.tagAccount(games.map((g) => g.gameId), account)
     const { imported, importSince } = store.get()
     const recs = await importMatches({
-      list: () => lcu.getRecentGames(),
+      list: async () => games,
       detail: (id) => lcu.getGameDetail(id),
       dist,
       // Partidas lidas antes da 1.6 não têm dano nem visão: são lidas de novo uma vez.
       known: new Set(imported.filter((r) => r.vision !== undefined).map((r) => r.gameId ?? 0)),
       since: importSince,
     })
-    store.addImported(recs)
+    store.addImported(account ? recs.map((r) => ({ ...r, account })) : recs)
     if (recs.length) log(`${recs.length} partidas antigas lidas do cliente`)
   } catch (e) {
     log(`histórico do cliente: ${(e as Error).message}`)
   } finally {
     importing = false
+    if (importAgain) {
+      importAgain = false
+      void importHistory()
+    }
   }
 }
 
@@ -293,6 +309,11 @@ function trackLp(at: number, snap: NonNullable<typeof rankBefore>): void {
   let tries = 0
   const check = async () => {
     tries++
+    // Trocou de conta depois da partida: o elo de agora é de outra conta.
+    if (snap.account && (await lcu.getAccountId()) !== snap.account) {
+      if (tries < 18) setTimeout(() => void check(), 10_000)
+      return
+    }
     const now = (await lcu.getRanked().catch(() => null))?.[snap.queue]
     const changed = now && (now.games !== snap.before.games || now.lp !== snap.before.lp || now.tier !== snap.before.tier || now.division !== snap.before.division)
     if (now && changed) {
@@ -435,6 +456,7 @@ function registerIpc(): void {
   ipcMain.handle('match:replayApiEnabled', () => replay.isEnabled())
   ipcMain.handle('match:enableReplayApi', () => replay.enable())
   ipcMain.handle('data:getPatchReport', () => patchReport())
+  ipcMain.handle('store:setMainAccount', (_e, id: string) => store.setMainAccount(String(id)))
   ipcMain.handle('store:clearHistory', () => store.clearHistory())
   ipcMain.handle('store:setChampionNote', (_e, key: string, text: string) => store.setChampionNote(String(key), String(text ?? '')))
   ipcMain.handle('store:setMatchStacks', (_e, at: number, stacks: number | null) => store.setMatchStacks(Number(at), stacks === null ? null : Number(stacks)))
@@ -496,13 +518,21 @@ function registerIpc(): void {
   ipcMain.handle('data:getStatic', async () => {
     const sd = await dataDragon.getStatic()
     if (!sd) return null
-    // Habilidades do campeão em foco (Draft) e do seu campeão na partida.
-    const keys = new Set([builds.getBuilds()?.championKey, overlay.getState()?.myChampionKey].filter(Boolean) as string[])
+    // Habilidades do campeão em foco (Draft), do seu campeão na partida e dos inimigos (dicas do radar).
+    const enemies = (overlay.getState()?.threats ?? []).map((t) => t.championKey)
+    const keys = new Set([builds.getBuilds()?.championKey, overlay.getState()?.myChampionKey, ...enemies].filter(Boolean) as string[])
     const champs = dataDragon.getChampions()
-    for (const key of keys) {
-      const c = champs.find((x) => x.key === key)
-      if (c) sd.abilities[key] = await dataDragon.abilities(c.id)
-    }
+    sd.passives ??= {}
+    const passives = sd.passives
+    await Promise.all(
+      [...keys].map(async (key) => {
+        const c = champs.find((x) => x.key === key)
+        if (!c) return
+        sd.abilities[key] = await dataDragon.abilities(c.id)
+        const p = await dataDragon.passive(c.id)
+        if (p) passives[key] = p
+      }),
+    )
     return sd
   })
   ipcMain.handle('data:refresh', async () => {
@@ -559,7 +589,16 @@ app.whenReady().then(async () => {
       send('lcu:status', s)
       // O LoL acabou de abrir: mostra o app (menos se já estiver em partida).
       if (s.connected && !lcuWasConnected && store.settings.showOnLolOpen && !(s.phase && GAME_PHASES.has(s.phase))) showMain()
-      if (s.connected && !lcuWasConnected) void importHistory()
+      if (!s.connected) importedFor = null
+      const me = s.connected ? s.summoner : null
+      if (me && importedFor !== (me.puuid ?? me.gameName)) {
+        importedFor = me.puuid ?? me.gameName
+        void importHistory()
+      }
+      if (me?.puuid) {
+        currentAccount = me.puuid
+        store.seeAccount({ id: me.puuid, name: me.gameName, tag: me.tagLine, icon: me.profileIconId })
+      }
       lcuWasConnected = s.connected
       onPhase(s.connected ? s.phase : null)
     },
@@ -652,7 +691,8 @@ app.whenReady().then(async () => {
       onMatchEnd: (rec) => {
         const snap = rankBefore
         rankBefore = null
-        const full = snap ? { ...rec, lp: { queue: snap.queue, before: { tier: snap.before.tier, division: snap.before.division, lp: snap.before.lp }, after: null, delta: null } } : rec
+        const mine = currentAccount ? { ...rec, account: currentAccount } : rec
+        const full = snap ? { ...mine, lp: { queue: snap.queue, before: { tier: snap.before.tier, division: snap.before.division, lp: snap.before.lp }, after: null, delta: null } } : mine
         store.addHistory(full)
         send('game:ended', full)
         if (snap) trackLp(full.at, snap)

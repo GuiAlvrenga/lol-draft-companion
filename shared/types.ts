@@ -237,6 +237,19 @@ export interface StoreData {
   championNotes: Record<string, string>
   /** Meta da semana (null = nenhuma). */
   goal: WeeklyGoal | null
+  /** As suas contas que já entraram no cliente com o app aberto. */
+  accounts: Account[]
+  /** A conta principal que você marcou (null = a primeira da lista). */
+  mainAccount: string | null
+}
+
+/** Uma conta sua do LoL (só o que aparece no seu perfil; fica no computador). */
+export interface Account {
+  /** Identificador fixo da Riot: não muda quando você troca de nome. */
+  id: string
+  name: string
+  tag: string
+  icon: number
 }
 
 export interface FavoriteBuild {
@@ -256,6 +269,8 @@ export interface MatchRecord {
   /** Id da partida e fila no cliente (só nas importadas; a fila também nas ranqueadas do app). */
   gameId?: number
   queueId?: number | null
+  /** Conta em que você jogou (id de Account); ausente nas partidas antigas ainda não identificadas. */
+  account?: string
   championKey: string
   lane: Lane | null
   enemyKey: string | null
@@ -392,7 +407,7 @@ export type GameflowPhase =
 export interface LcuStatus {
   connected: boolean
   phase: GameflowPhase | null
-  summoner: { gameName: string; tagLine: string; profileIconId: number } | null
+  summoner: { gameName: string; tagLine: string; profileIconId: number; puuid: string | null } | null
   region: string | null
   /** Latência da última chamada HTTP à LCU, em ms. */
   latencyMs: number | null
@@ -700,6 +715,8 @@ export interface StaticData {
   runeStyle?: Record<string, number>
   /** Habilidades por campeão (Q, W, E, R): nome e imagem. */
   abilities: Record<string, { key: string; name: string; image: string }[]>
+  /** Passiva por campeão, para as dicas do radar. */
+  passives?: Record<string, { name: string; image: string }>
   /** Atributos base por campeão (chave): alcance, dano e velocidade de ataque. */
   champStats?: Record<string, ChampBaseStats>
 }
@@ -735,6 +752,8 @@ export interface ThreatInfo {
   /** Diferença estimada de ouro em relação à média da partida. */
   goldDiff: number
   profile: ThreatProfile
+  /** Se cura muito pelas próprias habilidades. */
+  heals: boolean
   /** Itens completos (não componentes) no inventário. */
   items: number[]
 }
@@ -822,6 +841,8 @@ export interface OverlayState {
   upcoming?: { id: 'dragon' | 'elder' | 'grubs' | 'herald' | 'baron' | `inhib-${string}`; label: string; spawnAt: number }[] | null
   /** Modo da partida (ARAM e Arena escondem o que é de rota e de objetivos). */
   mode?: GameMode
+  /** Lado do mapa em que você está. */
+  side?: 'BLUE' | 'RED' | null
   /** Plano da lane contra o oponente (Summoner's Rift). */
   lanePlan?: LanePlan | null
   /** ADC inimigo (Summoner's Rift): KDA, CS, nível e ouro em itens. */
@@ -918,6 +939,8 @@ export interface CompanionApi {
     setMatchStacks(at: number, stacks: number | null): Promise<void>
     /** Começa uma meta da semana (null tira). */
     setGoal(goal: Pick<WeeklyGoal, 'id' | 'target'> | null): Promise<void>
+    /** Marca a conta principal: só ela conta no PDL e no calendário. */
+    setMainAccount(id: string): Promise<void>
     onChange(cb: (data: StoreData) => void): () => void
   }
   lcu: {

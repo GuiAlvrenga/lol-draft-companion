@@ -22,6 +22,7 @@ const api: CompanionApi = {
     setChampionNote: (key, text) => ipcRenderer.invoke('store:setChampionNote', key, text),
     setMatchStacks: (at, stacks) => ipcRenderer.invoke('store:setMatchStacks', at, stacks),
     setGoal: (goal) => ipcRenderer.invoke('store:setGoal', goal),
+    setMainAccount: (id) => ipcRenderer.invoke('store:setMainAccount', id),
     onChange: (cb) => subscribe<StoreData>('store:changed', cb),
   },
   lcu: {

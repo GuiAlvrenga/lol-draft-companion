@@ -1,9 +1,11 @@
 import { ArrowDown, ArrowUp, Check, History, NotebookPen, Trash2, Trophy } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { analyzeMatch, avgOf, baseline, csPerMin, kdaOf } from '../../shared/analysis'
+import { mainAccountId, matchesOf } from '../../shared/accounts'
 import { mergeMatches } from '../../shared/personal'
 import type { MatchRecord } from '../../shared/types'
 import { rankLabel } from '../../shared/rank'
+import { AccountBar } from '../components/AccountBar'
 import { LpChart } from '../components/LpChart'
 import { MatchAnalysisCard } from '../components/MatchAnalysisCard'
 import { MatchCalendar } from '../components/MatchCalendar'
@@ -25,6 +27,12 @@ export function HistoryScreen() {
   const [opened, setOpened] = useState<number | null>(null)
   const top = useRef<HTMLDivElement>(null)
   const all = useMemo(() => mergeMatches(history, data?.imported ?? []), [history, data?.imported])
+  const accounts = data?.accounts ?? []
+  const mainId = data ? mainAccountId(data) : null
+  // Conta mostrada no calendário e no PDL (null = a principal).
+  const [picked, setPicked] = useState<string | null>(null)
+  const viewId = accounts.some((a) => a.id === picked) ? picked : mainId
+  const counted = useMemo(() => matchesOf(all, viewId, mainId), [all, viewId, mainId])
   const shown = (opened !== null ? all.find((h) => h.at === opened) : undefined) ?? (lastMatch ? (all.find((h) => h.at === lastMatch.at) ?? lastMatch) : null)
   const isLast = shown !== null && shown.at === lastMatch?.at
   const open = (m: MatchRecord) => {
@@ -58,6 +66,8 @@ export function HistoryScreen() {
 
       {shown && <PostGame key={shown.at} rec={shown} last={isLast} history={all} csTarget={csTarget} onNote={() => setScreen('notes')} />}
 
+      <AccountBar accounts={accounts} mainId={mainId} viewId={viewId} games={(id) => matchesOf(all, id, mainId).length} onView={setPicked} />
+
       {all.length === 0 ? (
         <div className="grid place-items-center rounded-xl border border-dashed border-border py-16 text-center text-[13px] text-muted">
           <History className="mb-3 text-gold" size={24} strokeWidth={1.5} />
@@ -65,8 +75,8 @@ export function HistoryScreen() {
         </div>
       ) : (
         <div className="grid grid-cols-[1fr_1fr] gap-4">
-          <MatchCalendar matches={all} onOpen={open} />
-          <LpChart history={history} />
+          <MatchCalendar key={viewId ?? ''} matches={counted} onOpen={open} />
+          <LpChart history={counted} />
           <section className="rounded-xl border border-border bg-surface/60 p-4">
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Seu WR por campeão</h3>
             <StatTable
@@ -96,7 +106,7 @@ export function HistoryScreen() {
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Últimas partidas</h3>
             <div className="flex flex-col gap-1.5">
               {all.slice(0, 40).map((h) => (
-                <MatchRow key={h.at} h={h} onOpen={() => open(h)} />
+                <MatchRow key={h.at} h={h} smurf={h.account && h.account !== mainId ? (accounts.find((a) => a.id === h.account)?.name ?? null) : null} onOpen={() => open(h)} />
               ))}
             </div>
           </section>
@@ -320,7 +330,7 @@ function MetricBox({ m, csTarget }: { m: Metric; csTarget: number | null }) {
 }
 
 /** Uma partida da lista: a cor diz o resultado, o retrato pequeno é o seu oponente. */
-function MatchRow({ h, onOpen }: { h: MatchRecord; onOpen: () => void }) {
+function MatchRow({ h, smurf, onOpen }: { h: MatchRecord; smurf: string | null; onOpen: () => void }) {
   const champs = useApp((s) => s.championsByKey)
   const sd = useApp((s) => s.staticData)
   const me = champs[h.championKey]
@@ -364,7 +374,7 @@ function MatchRow({ h, onOpen }: { h: MatchRecord; onOpen: () => void }) {
       <span className="w-[76px] shrink-0 text-right">
         {h.mode && h.mode !== 'SR' ? <span className="text-[11px] text-sky-300">{h.mode === 'ARAM' ? 'ARAM' : 'Arena'}</span> : <LpArrow rec={h} />}
       </span>
-      <span className="w-[72px] shrink-0 text-right text-[11px] tabular-nums text-muted">{new Date(h.at).toLocaleDateString('pt-BR')}</span>
+      <span className="w-[72px] shrink-0 text-right text-[11px] tabular-nums text-muted">{new Date(h.at).toLocaleDateString('pt-BR')}{smurf && <span className="block truncate text-[10.5px] text-gold" title={`Jogada na conta ${smurf}`}>{smurf}</span>}</span>
     </button>
   )
 }
