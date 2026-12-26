@@ -1,6 +1,7 @@
 import type {
   BanSuggestion,
   PersonalVs,
+  PickSignal,
   ChampionSummary,
   CompXray,
   DraftSlot,
@@ -319,7 +320,46 @@ function clamp(v: number, min = 0, max = 100): number {
   return Math.min(max, Math.max(min, v))
 }
 
-const WEIGHTS = { lane: 0.35, vsTeam: 0.25, comp: 0.25, meta: 0.15 }
+const WEIGHTS = { lane: 0.35, vsTeam: 0.25, comp: 0.25, meta: 0.15, enemyPartner: 0, myPartner: 0 }
+/** Na rota de baixo, os dois suportes (ou ADCs) têm peso próprio. */
+const BOT_WEIGHTS: typeof WEIGHTS = { lane: 0.3, vsTeam: 0.1, comp: 0.15, meta: 0.1, enemyPartner: 0.15, myPartner: 0.2 }
+
+/** Os números que a tela compara entre os campeões da pool. */
+export function pickSignals(championKey: string, ctx: DraftContext, stats: StatsView): PickSignal[] {
+  const lane = ctx.myLane
+  if (!lane) return []
+  const partner: Lane | null = lane === 'BOTTOM' ? 'UTILITY' : lane === 'UTILITY' ? 'BOTTOM' : null
+  const avg = stats.laneList(lane)?.avgWr ?? 50
+  const team = stats.team(championKey, lane)
+  const vs = (s: DraftSlot) => {
+    const table = s.lane ? stats.counters(championKey, lane, s.lane) : null
+    const e = table?.vs[s.championKey!]
+    return table && e ? { wr: normalizeWr(e.vsWr, table.avgWr), n: e.n } : null
+  }
+  const withAlly = (s: DraftSlot) => {
+    const e = s.lane ? team?.byLane[s.lane]?.[s.championKey!] : undefined
+    return e ? { wr: normalizeWr(e.vsWr, avg), n: e.n } : null
+  }
+  const signal = (id: PickSignal['id'], slots: DraftSlot[], read: typeof vs): PickSignal => {
+    const rows = slots.map(read).filter((r): r is { wr: number; n: number } => r !== null && Number.isFinite(r.wr) && r.n >= 30)
+    return {
+      id,
+      keys: slots.map((s) => s.championKey!),
+      wr: rows.length ? round1(rows.reduce((a, r) => a + r.wr, 0) / rows.length) : null,
+      games: rows.reduce((a, r) => a + r.n, 0),
+    }
+  }
+  const enemies = ctx.enemies.filter((s) => s.championKey)
+  const allies = ctx.allies.filter((s) => s.championKey && !s.isMe)
+  return [
+    signal('lane', enemies.filter((s) => s.isLaneOpponent), vs),
+    ...(partner
+      ? [signal('enemyPartner', enemies.filter((s) => s.lane === partner), vs), signal('myPartner', allies.filter((s) => s.lane === partner), withAlly)]
+      : []),
+    signal('allies', allies.filter((s) => !s.hover), withAlly),
+    signal('enemies', enemies, vs),
+  ]
+}
 
 export function scoreCandidate(
   championKey: string,
@@ -391,11 +431,19 @@ export function scoreCandidate(
     }
   }
 
+  const signals = pickSignals(championKey, ctx, stats)
+  const partnerScore = (id: PickSignal['id']) => {
+    const s = signals.find((x) => x.id === id)
+    return s && s.wr !== null ? clamp(50 + (shrink(s.wr, s.games) - 50) * 5) : null
+  }
+  const parts = { ...breakdown, enemyPartner: partnerScore('enemyPartner'), myPartner: partnerScore('myPartner') }
+  const weights = lane === 'BOTTOM' || lane === 'UTILITY' ? BOT_WEIGHTS : WEIGHTS
+
   // Combinação ponderada só dos componentes que têm dados.
   let total = 0
   let weight = 0
-  for (const [k, w] of Object.entries(WEIGHTS) as [keyof typeof WEIGHTS, number][]) {
-    const v = breakdown[k]
+  for (const [k, w] of Object.entries(weights) as [keyof typeof WEIGHTS, number][]) {
+    const v = parts[k]
     if (v === null) continue
     total += v * w
     weight += w
@@ -423,6 +471,7 @@ export function scoreCandidate(
     breakdown,
     tier: (entry?.tier ?? null) as Tier | null,
     reasons: [...new Set(reasons)].slice(0, 3),
+    signals,
     conditionMet: met,
   }
 }

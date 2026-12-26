@@ -1,12 +1,13 @@
-import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, NotebookPen, Sparkles, X } from 'lucide-react'
+import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, NotebookPen, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { CompXray, DraftSlot, DraftState, MatchupInfo, Recommendation } from '../../shared/types'
+import type { CompXray, DraftSlot, DraftState, MatchupInfo } from '../../shared/types'
 import { BotLaneCard } from '../components/BotLaneCard'
 import { BuildPanel } from '../components/BuildPanel'
 import { LanePlanCard } from '../components/LanePlanCard'
 import { OpponentRecord } from '../components/OpponentRecord'
+import { PickBoard } from '../components/PickBoard'
 import { Badge, ChampionIcon } from '../components/ui'
-import { grade, laneLabel, laneLong, pct, signed, verdictLabel, verdictTone } from '../lib/format'
+import { laneLabel, laneLong, verdictLabel, verdictTone } from '../lib/format'
 import { useApp } from '../store/appStore'
 
 export function DraftScreen() {
@@ -301,7 +302,7 @@ function Recommendations({ draft }: { draft: DraftState }) {
   const ban = draft.bans[0]
 
   return (
-    <aside className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface/60">
+    <aside className="flex w-[392px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface/60">
       <div className="grid grid-cols-2 border-b border-border">
         {(['pool', 'meta'] as const).map((t) => (
           <button
@@ -330,9 +331,7 @@ function Recommendations({ draft }: { draft: DraftState }) {
               : 'Sem dados do meta para esta rota agora.'}
           </p>
         )}
-        {recs.map((r, i) => (
-          <RecCard key={r.championKey} rec={r} best={i === 0} isFocus={draft.focus?.allyKey === r.championKey} />
-        ))}
+        {recs.length > 0 && <PickBoard key={tab} recs={recs} draft={draft} />}
         {draft.statsError && <p className="px-1 text-[11px] leading-snug text-negative/80">{draft.statsError}</p>}
       </div>
 
@@ -368,64 +367,6 @@ function Recommendations({ draft }: { draft: DraftState }) {
         </div>
       )}
     </aside>
-  )
-}
-
-function RecCard({ rec, best, isFocus }: { rec: Recommendation; best: boolean; isFocus: boolean }) {
-  const champ = useApp((s) => s.championsByKey[rec.championKey])
-  const b = rec.breakdown
-  const tone = (v: number | null) => (v === null ? 'text-muted' : v > 0.4 ? 'text-positive' : v < -0.4 ? 'text-negative' : 'text-text')
-  const laneTone = b.laneWr === null ? 'text-muted' : b.laneWr >= 52 ? 'text-positive' : b.laneWr <= 48.4 ? 'text-negative' : 'text-text'
-
-  return (
-    <div className={`rounded-lg border bg-surface p-3 ${isFocus ? 'border-gold/60' : 'border-border'}`}>
-      <div className="flex gap-3">
-        <ChampionIcon champion={champ} size={44} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-[14px] font-semibold">{champ?.name ?? rec.championKey}</span>
-            {rec.tier && <span className="text-[10.5px] text-muted">T{rec.tier}</span>}
-            {best && <Sparkles size={12} className="text-gold" />}
-            <span
-              className={`ml-auto rounded-md px-2 py-0.5 text-[13px] font-bold tabular-nums ${
-                rec.score >= 70 ? 'bg-gold text-base' : rec.score >= 50 ? 'bg-gold/20 text-gold' : 'bg-surface-2 text-muted'
-              }`}
-              title="Nota geral (0-100)"
-            >
-              {rec.score}
-            </span>
-          </div>
-          {rec.reasons.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {rec.reasons.map((r) => (
-                <Badge key={r} tone={r.startsWith('Aguardando') || r.startsWith('Sofre') || r.startsWith('Pouco') ? 'neutral' : 'gold'}>
-                  {r}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="mt-2 flex flex-wrap gap-1 text-[10.5px] tabular-nums">
-        <Chip title="Sinergia com os aliados e o que falta no time">
-          Comp: <b className="text-gold">{grade(b.comp)}</b>
-        </Chip>
-        <Chip title="Vantagem média contra os inimigos já revelados">
-          Vs Time: <b className={tone(b.vsTeamDelta)}>{signed(b.vsTeamDelta)}</b>
-        </Chip>
-        <Chip title={b.laneGames ? `Contra o oponente de rota, ${b.laneGames.toLocaleString('pt-BR')} jogos (ajustado à média do elo)` : 'Oponente de rota ainda não revelado'}>
-          Lane WR: <b className={laneTone}>{pct(b.laneWr)}</b>
-        </Chip>
-      </div>
-    </div>
-  )
-}
-
-function Chip({ children, title }: { children: React.ReactNode; title?: string }) {
-  return (
-    <span title={title} className="rounded border border-border bg-base/60 px-1.5 py-px text-muted">
-      {children}
-    </span>
   )
 }
 
