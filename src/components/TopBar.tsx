@@ -15,68 +15,72 @@ const TABS: { id: Screen; label: string }[] = [
 
 export function TopBar() {
   const { screen, setScreen, lcu, dataStatus, draft, data, updateSettings } = useApp()
+  const game = useGameStatus()
   const connected = Boolean(lcu?.connected)
   const patch = dataStatus?.version ? patchLabel(dataStatus.version) : '—'
 
   return (
-    <header className="drag relative flex h-14 shrink-0 items-center gap-6 border-b border-border bg-base px-5">
-      <div className="flex items-center gap-2">
-        <Logo />
-        <span className="text-[19px] font-bold tracking-[0.06em] text-gold">DRAFT</span>
-      </div>
+    <header className="drag relative flex h-14 shrink-0 items-center gap-4 border-b border-border bg-base px-5">
+      {/* Se faltar largura, corta aqui: os botões da janela nunca saem da tela. */}
+      <div className="flex h-full min-w-0 flex-1 items-center gap-4 overflow-hidden xl:gap-6">
+        <div className="flex shrink-0 items-center gap-2">
+          <Logo />
+          <span className="text-[19px] font-bold tracking-[0.06em] text-gold">DRAFT</span>
+        </div>
 
-      <nav className="no-drag flex h-full items-stretch gap-1">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setScreen(t.id)}
-            className={`relative px-3 text-[14px] font-medium transition-colors ${(screen === 'champion' ? 'hub' : screen) === t.id ? 'text-gold' : 'text-muted hover:text-text'}`}
-          >
-            {t.label}
-            {t.id === 'draft' && draft?.active && <span className="absolute right-1 top-3 h-1.5 w-1.5 rounded-full bg-gold" />}
-            {(screen === 'champion' ? 'hub' : screen) === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
-          </button>
-        ))}
-      </nav>
+        <nav className="no-drag flex h-full shrink-0 items-stretch gap-1">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setScreen(t.id)}
+              className={`relative px-3 text-[14px] font-medium transition-colors ${(screen === 'champion' ? 'hub' : screen) === t.id ? 'text-gold' : 'text-muted hover:text-text'}`}
+            >
+              {t.label}
+              {t.id === 'draft' && draft?.active && <span className="absolute right-1 top-3 h-1.5 w-1.5 rounded-full bg-gold" />}
+              {(screen === 'champion' ? 'hub' : screen) === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
+            </button>
+          ))}
+        </nav>
 
-      <span
-        title={lcu?.error ?? undefined}
-        className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px] ${
-          connected ? 'border-positive/30 bg-positive/10 text-positive' : 'border-border bg-surface text-muted'
-        }`}
-      >
-        <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-positive' : 'bg-muted/60'}`} />
-        {connected ? 'LoL Conectado' : 'Aguardando LoL'}
-      </span>
-
-      <GameChip />
-      <UpdateChip />
-
-      {screen === 'draft' && data && (
-        <label className="no-drag flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] font-medium">
-          <Toggle label="Auto-Accept" checked={data.settings.autoAccept} onChange={(v) => void updateSettings({ autoAccept: v })} />
-          Auto-Accept
-        </label>
-      )}
-
-      <div className="ml-auto flex items-center gap-3">
-        {connected && lcu?.summoner && (
-          <span className="hidden text-[12px] text-muted xl:inline">
-            {lcu.summoner.gameName}
-            <span className="text-muted/60">#{lcu.summoner.tagLine}</span>
-          </span>
-        )}
-        <span className="rounded-md border border-border bg-surface px-2.5 py-1 text-[11.5px] tabular-nums text-muted">
-          {connected && lcu?.latencyMs != null && (
-            <>
-              PING: <span className="text-text">{lcu.latencyMs} ms</span> <span className="mx-1">•</span>
-            </>
-          )}
-          PATCH <span className="text-text">{patch}</span>
+        <span
+          title={lcu?.error ?? undefined}
+          className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-[11.5px] ${
+            connected ? 'border-positive/30 bg-positive/10 text-positive' : 'border-border bg-surface text-muted'
+          }`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${connected ? 'bg-positive' : 'bg-muted/60'}`} />
+          {game?.inGame ? 'Em partida' : connected ? 'LoL Conectado' : 'Aguardando LoL'}
         </span>
+
+        <GameChip status={game} />
+        <UpdateChip />
+
+        {screen === 'draft' && data && !game?.inGame && (
+          <label className="no-drag flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] font-medium">
+            <Toggle label="Auto-Accept" checked={data.settings.autoAccept} onChange={(v) => void updateSettings({ autoAccept: v })} />
+            Auto-Accept
+          </label>
+        )}
+
+        <div className="ml-auto flex items-center gap-3">
+          {connected && lcu?.summoner && !game?.inGame && (
+            <span className="hidden text-[12px] text-muted xl:inline">
+              {lcu.summoner.gameName}
+              <span className="text-muted/60">#{lcu.summoner.tagLine}</span>
+            </span>
+          )}
+          <span className={`${game?.inGame ? 'hidden xl:inline' : ''} whitespace-nowrap rounded-md border border-border bg-surface px-2.5 py-1 text-[11.5px] tabular-nums text-muted`}>
+            {connected && !game?.inGame && lcu?.latencyMs != null && (
+              <span className="hidden xl:inline">
+                PING: <span className="text-text">{lcu.latencyMs} ms</span> <span className="mx-1">•</span>
+              </span>
+            )}
+            PATCH <span className="text-text">{patch}</span>
+          </span>
+        </div>
       </div>
 
-      <div className="no-drag -mr-2 flex items-center">
+      <div className="no-drag -mr-2 flex shrink-0 items-center">
         <button aria-label="Minimizar" onClick={() => window.companion.window.minimize()} className="grid h-8 w-9 place-items-center rounded text-muted hover:bg-surface-2 hover:text-text">
           <Minus size={15} />
         </button>
@@ -100,13 +104,17 @@ function Logo() {
   )
 }
 
-/** Aparece durante a partida: mostra o atalho e abre/fecha o overlay com um clique. */
-function GameChip() {
+function useGameStatus(): GameStatus | null {
   const [status, setStatus] = useState<GameStatus | null>(null)
   useEffect(() => {
     void window.companion.overlay.getGameStatus().then(setStatus)
     return window.companion.overlay.onGameStatus(setStatus)
   }, [])
+  return status
+}
+
+/** Aparece durante a partida: mostra o atalho e abre/fecha o overlay com um clique. */
+function GameChip({ status }: { status: GameStatus | null }) {
   const ghost = useApp((s) => s.data?.settings.overlayGhost ?? false)
   const updateSettings = useApp((s) => s.updateSettings)
   const [saved, setSaved] = useState(false)
@@ -118,12 +126,12 @@ function GameChip() {
       type="button"
       onClick={() => void window.companion.overlay.toggle()}
       title={status.shortcutOk ? `Atalho ${status.shortcut} registrado` : `O Windows não deixou registrar ${status.shortcut} (outro programa usa). Troque o atalho em Configurações → Atalhos.`}
-      className={`no-drag flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px] ${
+      className={`no-drag flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-[11.5px] ${
         status.shortcutOk ? 'border-gold/40 bg-gold/10 text-gold' : 'border-negative/40 bg-negative/10 text-negative'
       }`}
     >
       <Gamepad2 size={13} />
-      Em partida • {open ? 'Fechar overlay' : 'Abrir overlay'} {status.shortcutOk ? `(${status.shortcut})` : '(atalho indisponível)'}
+      {open ? 'Fechar overlay' : 'Abrir overlay'} {status.shortcutOk ? `(${status.shortcut})` : '(sem atalho)'}
     </button>
       <button
         type="button"
@@ -141,9 +149,10 @@ function GameChip() {
           setSaved(true)
           setTimeout(() => setSaved(false), 2000)
         }}
-        className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-muted hover:text-text"
+        aria-label="Salvar layout deste campeão"
+        className="flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border px-2 text-[11px] text-muted hover:text-text"
       >
-        <LayoutTemplate size={12} /> {saved ? 'Salvo!' : 'Salvar layout'}
+        <LayoutTemplate size={13} /> {saved && 'Salvo!'}
       </button>
     </div>
   )

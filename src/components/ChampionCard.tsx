@@ -1,6 +1,8 @@
 import { Pencil } from 'lucide-react'
 import type { DragEvent } from 'react'
+import type { ChampionRecord } from '../../shared/personal'
 import { CONDITIONS, LANES, type ChampionSummary, type PoolEntry } from '../../shared/types'
+import { dec } from '../lib/format'
 import { useApp } from '../store/appStore'
 import { Badge, ChampionIcon } from './ui'
 
@@ -10,6 +12,7 @@ const conditionLabel = Object.fromEntries(CONDITIONS.map((c) => [c.id, c.label])
 export function ChampionCard({
   entry,
   champion,
+  record: stats,
   onEdit,
   onOpen,
   onDragStart,
@@ -17,12 +20,13 @@ export function ChampionCard({
 }: {
   entry: PoolEntry
   champion?: ChampionSummary
+  /** Seus jogos com ele em todo o histórico. */
+  record?: ChampionRecord
   onEdit: () => void
   onOpen?: () => void
   onDragStart: (e: DragEvent) => void
   onDrop: (e: DragEvent) => void
 }) {
-  const stats = useApp((s) => s.personal[entry.championKey])
   const ref = useApp((s) => s.poolRef[entry.championKey])
   const wr = stats && stats.games > 0 ? (stats.wins / stats.games) * 100 : null
 
@@ -46,8 +50,8 @@ export function ChampionCard({
             </span>
           )}
           <span
-            className={`ml-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] font-bold tabular-nums ${wr !== null ? 'bg-gold text-base' : 'bg-surface-2 text-muted'}`}
-            title={wr !== null ? 'Seu win rate nas partidas recentes (Summoner\u2019s Rift)' : 'Sem partidas recentes com este campeão'}
+            className={`ml-auto shrink-0 rounded-md px-2 py-0.5 text-[12px] font-bold tabular-nums ${wr !== null ? (wr >= 50 ? 'bg-positive/15 text-positive' : 'bg-negative/15 text-negative') : 'bg-surface-2 text-muted'}`}
+            title={wr !== null ? 'Seu win rate em todo o histórico (Summoner\u2019s Rift)' : 'Sem partidas com este campeão'}
           >
             {wr !== null ? `${Math.round(wr)}% WR` : '— WR'}
           </span>
@@ -57,9 +61,17 @@ export function ChampionCard({
           {stats ? `${stats.games} ${stats.games === 1 ? 'Jogo' : 'Jogos'}` : '0 Jogos'}
           <span className="mx-1.5">•</span>
           <span title="Win rate do campeão no elo alto (Lolalytics), ajustado à média do elo">
-            Ref: <span className="text-text">{ref ? `${ref.wr.toFixed(1)}%` : '—'}</span>
+            Ref: <span className="text-text">{ref ? `${dec(ref.wr)}%` : '—'}</span>
           </span>
         </div>
+
+        {stats && (
+          <div className="mt-2 flex gap-1" aria-label={`Últimas ${stats.last.length}: ${stats.last.map((m) => (m.win ? 'vitória' : 'derrota')).join(', ')}`}>
+            {stats.last.map((m) => (
+              <span key={m.at} title={`${new Date(m.at).toLocaleDateString('pt-BR')}: ${m.win ? 'vitória' : 'derrota'}`} className={`h-2 w-2 rounded-full ${m.win ? 'bg-positive' : 'bg-negative'}`} />
+            ))}
+          </div>
+        )}
 
         {(entry.tags.length > 0 || entry.conditions.length > 0) && (
           <div className="mt-2 flex flex-wrap gap-1">

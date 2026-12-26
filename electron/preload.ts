@@ -28,7 +28,6 @@ const api: CompanionApi = {
   lcu: {
     getStatus: () => ipcRenderer.invoke('lcu:getStatus'),
     onStatus: (cb) => subscribe<LcuStatus>('lcu:status', cb),
-    getPersonalStats: () => ipcRenderer.invoke('lcu:getPersonalStats'),
   },
   draft: {
     getState: () => ipcRenderer.invoke('draft:getState'),

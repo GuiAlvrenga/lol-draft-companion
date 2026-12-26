@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
 import { LANES, TIERS, type Lane, type PoolEntry, type Tier } from '../../shared/types'
+import { championRecords, mergeMatches } from '../../shared/personal'
 import { AddChampionModal } from '../components/AddChampionModal'
 import { ChampionCard } from '../components/ChampionCard'
 import { PatchCard } from '../components/PatchCard'
@@ -16,6 +17,7 @@ export function HubScreen() {
   const [dropTier, setDropTier] = useState<Tier | null>(null)
 
   const pool = data?.pool ?? []
+  const records = useMemo(() => championRecords(mergeMatches(data?.history ?? [], data?.imported ?? [])), [data?.history, data?.imported])
   const visible = useMemo(() => (lane ? pool.filter((e) => e.lanes.includes(lane)) : pool), [pool, lane])
 
   const onDrop = (e: DragEvent, tier: Tier, beforeKey?: string) => {
@@ -98,6 +100,7 @@ export function HubScreen() {
                           key={entry.championKey}
                           entry={entry}
                           champion={championsByKey[entry.championKey]}
+                          record={records[entry.championKey]}
                           onEdit={() => setEditing(entry)}
                           onOpen={() => openChampion(entry.championKey, lane && entry.lanes.includes(lane) ? lane : null)}
                           onDragStart={(e) => {

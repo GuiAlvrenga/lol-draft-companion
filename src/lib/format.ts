@@ -4,6 +4,11 @@ export const laneLabel: Record<Lane, string> = Object.fromEntries(LANES.map((l) 
 
 export const laneLong: Record<Lane, string> = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Suporte' }
 
+/** Número com vírgula, como no resto do app: 53.6 -> "53,6". */
+export function dec(v: number, digits = 1): string {
+  return v.toFixed(digits).replace('.', ',')
+}
+
 /** Nota em letra para o componente "Comp" (0-100). */
 export function grade(v: number | null): string {
   if (v === null) return '—'
@@ -16,11 +21,11 @@ export function grade(v: number | null): string {
 
 export function signed(v: number | null, digits = 1): string {
   if (v === null) return '—'
-  return `${v > 0 ? '+' : ''}${v.toFixed(digits)}%`
+  return `${v > 0 ? '+' : ''}${dec(v, digits)}%`
 }
 
 export function pct(v: number | null): string {
-  return v === null ? '—' : `${v.toFixed(1)}%`
+  return v === null ? '—' : `${dec(v)}%`
 }
 
 /** "da Syndra" / "do Azir": a spec usa o artigo antes do nome do campeão. */

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { analyzeMatch } from '../shared/analysis'
 import { monthCalendar, queueOf } from '../shared/calendar'
-import { mergeMatches, personalVs } from '../shared/personal'
+import { championRecords, mergeMatches, personalVs } from '../shared/personal'
 import type { ChampionSummary, MatchRecord, OtpBuild, OtpPlayer, StaticData } from '../shared/types'
 import { DEFAULT_SETTINGS } from '../shared/types'
 import { adaptBuild } from '../electron/services/adaptBuild'
@@ -254,5 +254,17 @@ describe('análise e calendário', () => {
     expect(c.days[4].lp).toBeNull()
     expect(c.total).toMatchObject({ wins: 2, losses: 1, lp: 5 })
     expect(queueOf(c.days[4].matches[0])).toBe('FLEX')
+  })
+})
+
+describe('card do Hub', () => {
+  it('conta todo o histórico em Summoner\u2019s Rift e guarda as últimas 5 em ordem', () => {
+    const m = (at: number, win: boolean | null, mode: MatchRecord['mode'] = 'SR', championKey = '145') =>
+      ({ at, win, mode, championKey, lane: 'BOTTOM', enemyKey: null, kills: 1, deaths: 1, assists: 1, cs: 100, durationSec: 1500, buildLabel: null }) as MatchRecord
+    const r = championRecords([m(9, true), m(8, false), m(7, null), m(6, true), m(5, true), m(4, true, 'ARAM'), m(3, false), m(2, true), m(1, false, 'SR', '222')])
+    expect(r['145']).toMatchObject({ games: 6, wins: 4 })
+    expect(r['145'].last.map((x) => x.at)).toEqual([3, 5, 6, 8, 9])
+    expect(r['222']).toMatchObject({ games: 1, wins: 0 })
+    expect(r['51']).toBeUndefined()
   })
 })

@@ -1,5 +1,6 @@
 import { Map as MapIcon, Zap } from 'lucide-react'
 import type { ChampionSummary, LanePhase, LanePlan } from '../../shared/types'
+import { dec } from '../lib/format'
 import { useApp } from '../store/appStore'
 
 const EDGE_STYLE: Record<NonNullable<LanePhase['edge']>, string> = {
@@ -50,7 +51,7 @@ export function LanePlanCard({ plan, myKey, compact = false, champs: given }: { 
             <div className="text-[10.5px] uppercase tracking-wide opacity-80">{p.label}</div>
             <div className="mt-0.5 flex items-baseline justify-between gap-2">
               <span className="text-[13.5px] font-semibold">{p.edge === 'me' ? `${me} mais forte` : p.edge === 'enemy' ? `${enemy} mais forte` : edgeText(p.edge, enemy)}</span>
-              {p.wr !== null && <span className="text-[12px] tabular-nums opacity-90">{p.wr.toFixed(1)}%</span>}
+              {p.wr !== null && <span className="text-[12px] tabular-nums opacity-90">{dec(p.wr)}%</span>}
             </div>
           </div>
         ))}

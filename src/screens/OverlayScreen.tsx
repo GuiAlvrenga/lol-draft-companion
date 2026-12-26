@@ -33,7 +33,7 @@ import { AbilityIcon, ItemIcon, RunesRow } from '../components/build'
 import { LanePlanCard } from '../components/LanePlanCard'
 import { DragonIcon, LolIcon, type LolIconId } from '../components/lolIcons'
 import { championIcon } from '../lib/dd'
-import { clock, laneLabel, verdictLabel } from '../lib/format'
+import { clock, dec, laneLabel, verdictLabel } from '../lib/format'
 import { counterTips } from '../../shared/counterTips'
 import { formatMinute } from '../../shared/stackTargets'
 import type { OverlayChampGuide } from '../../shared/types'
@@ -47,6 +47,8 @@ import type { OverlayChampGuide } from '../../shared/types'
 const EARLY_HIDDEN: OverlayBlockId[] = ['teamGold', 'resists']
 const LATE_HIDDEN: OverlayBlockId[] = ['skills', 'spike', 'lane', 'lanePlan']
 const PHASE_SPLIT_SEC = 14 * 60
+/** As runas não mudam na partida: depois disso dão lugar ao resto. */
+const RUNES_UNTIL_SEC = 90
 
 function effectiveBlocks(settings: Settings, store: StoreData | null, state: OverlayState): OverlayBlocks {
   const profile = state.myChampionKey ? store?.overlayProfiles[state.myChampionKey] : undefined
@@ -198,7 +200,7 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
             {start.length ? start.slice(0, 3).map((id, i) => <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={28} />) : <span className="text-[12px] text-muted">carregando build…</span>}
             {state.matchupWr !== null && (
               <span className={`ml-1 text-[11.5px] tabular-nums ${state.verdict === 'ALLY' ? 'text-positive' : state.verdict === 'ENEMY' ? 'text-negative' : 'text-gold'}`}>
-                {state.matchupWr.toFixed(1)}%
+                {dec(state.matchupWr)}%
               </span>
             )}
           </>
@@ -316,7 +318,7 @@ function FullPanel({
             {state.verdict !== 'UNKNOWN' && (
               <span className={`inline-block rounded border px-1.5 text-[10.5px] ${verdictTone}`}>
                 {verdictLabel(state.verdict, me?.name ?? null, enemy?.name ?? null)}
-                {state.matchupWr !== null && ` (${state.matchupWr.toFixed(1)}%)`}
+                {state.matchupWr !== null && ` (${dec(state.matchupWr)}%)`}
               </span>
             )}
             {state.profileActive && <span className="rounded border border-border px-1.5 text-[10px] text-muted">Perfil do campeão</span>}
@@ -432,7 +434,7 @@ function FullPanel({
             </Section>
           )}
 
-          {blocks.runes && build?.runes && (
+          {blocks.runes && build?.runes && (state.loading || state.gameTime < RUNES_UNTIL_SEC) && (
             <Section icon={<Sparkles size={13} />} title="Runas Ativas">
               <RunesRow page={build.runes} sd={sd} compact />
             </Section>
@@ -452,7 +454,7 @@ function FullPanel({
           {blocks.cs && state.cs && !(blocks.lane && state.lane?.enemy) && (
             <div className="flex items-center gap-2 text-[12px]">
               <Target size={13} className="text-gold" />
-              <span className={state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-text'}>{state.cs.perMin.toFixed(1)} CS/min</span>
+              <span className={state.cs.perMin >= state.cs.target ? 'text-positive' : 'text-text'}>{dec(state.cs.perMin)} CS/min</span>
               <span className="text-muted">meta {state.cs.target}</span>
             </div>
           )}
@@ -478,6 +480,16 @@ function FullPanel({
 
         {/* Coluna direita */}
         <div data-interactive className="flex min-h-0 flex-col gap-3 overflow-y-auto thin-scroll px-4 py-3">
+          {blocks.timers && state.upcoming && state.upcoming.length > 0 && (
+            <Section icon={<Timer size={13} />} title="Próximos objetivos">
+              <div className="flex justify-around gap-1">
+                {state.upcoming.slice(0, 5).map((o) => (
+                  <ObjectiveTimer key={o.id} o={o} gameTime={state.gameTime} boxed />
+                ))}
+              </div>
+            </Section>
+          )}
+
           {blocks.botDuo && state.botDuo && <BotDuoLive duo={state.botDuo} champs={champs} sd={sd} />}
           {blocks.radar && (
             <Section icon={<Crosshair size={13} />} title={state.loading ? "Radar de Ameaças (pela comp)" : "Radar de Ameaças (ao vivo)"}>
@@ -536,16 +548,6 @@ function FullPanel({
           )}
 
           {blocks.teamGold && state.teamGold && <TeamGold tg={state.teamGold} />}
-
-          {blocks.timers && state.upcoming && state.upcoming.length > 0 && (
-            <Section icon={<Timer size={13} />} title="Próximos objetivos">
-              <div className="flex justify-around gap-1">
-                {state.upcoming.slice(0, 5).map((o) => (
-                  <ObjectiveTimer key={o.id} o={o} gameTime={state.gameTime} boxed />
-                ))}
-              </div>
-            </Section>
-          )}
 
           {blocks.objectives && state.objectives && <Objectives ally={state.objectives.ally} enemy={state.objectives.enemy} />}
         </div>
@@ -697,7 +699,7 @@ function LaneCompare({
     { label: 'Nível', a: me.level, b: enemy.level },
     { label: 'CS', a: me.cs, b: enemy.cs },
     { label: 'KDA', a: me.kills + me.assists - me.deaths, b: enemy.kills + enemy.assists - enemy.deaths, fmt: () => '' },
-    { label: 'Itens', a: me.itemGold, b: enemy.itemGold, fmt: (n) => `${(n / 1000).toFixed(1)}k` },
+    { label: 'Itens', a: me.itemGold, b: enemy.itemGold, fmt: (n) => `${dec(n / 1000)}k` },
   ]
   return (
     <section className="rounded-lg border border-border bg-surface/50 px-3 py-2">
@@ -705,7 +707,7 @@ function LaneCompare({
         <Users size={13} /> Você vs {champs[enemy.championKey]?.name ?? 'oponente'}
         {cs && (
           <span className={`ml-auto normal-case tracking-normal ${cs.perMin >= cs.target ? 'text-positive' : 'text-muted'}`}>
-            {cs.perMin.toFixed(1)} CS/min <span className="text-muted">(meta {cs.target})</span>
+            {dec(cs.perMin)} CS/min <span className="text-muted">(meta {cs.target})</span>
           </span>
         )}
       </div>
@@ -750,11 +752,11 @@ function TeamGold({ tg }: { tg: NonNullable<OverlayState['teamGold']> }) {
   return (
     <Section icon={<Coins size={13} />} title="Ouro em itens">
       <div className="mb-1.5 flex items-center gap-2 text-[11.5px] tabular-nums">
-        <span className="text-gold">{(tg.ally / 1000).toFixed(1)}k</span>
+        <span className="text-gold">{dec(tg.ally / 1000)}k</span>
         <span className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-negative/60">
           <span className="bg-gold" style={{ width: `${(tg.ally / total) * 100}%` }} />
         </span>
-        <span className="text-negative">{(tg.enemy / 1000).toFixed(1)}k</span>
+        <span className="text-negative">{dec(tg.enemy / 1000)}k</span>
       </div>
       <div className="grid grid-cols-5 gap-1 text-center text-[10.5px] tabular-nums">
         {tg.lanes.map((l) => {
@@ -764,7 +766,7 @@ function TeamGold({ tg }: { tg: NonNullable<OverlayState['teamGold']> }) {
               <div className="text-muted">{laneLabel[l.lane]}</div>
               <div className={d > 300 ? 'text-positive' : d < -300 ? 'text-negative' : 'text-muted'}>
                 {d >= 0 ? '+' : ''}
-                {(d / 1000).toFixed(1)}k
+                {dec(d / 1000)}k
               </div>
             </div>
           )
@@ -935,7 +937,7 @@ function Alerts({ alerts, compact }: { alerts: OverlayState['alerts']; compact: 
 }
 
 function ThreatRow({ t, top, open, onToggle, state, champ, sd }: { t: ThreatInfo; top: boolean; open: boolean; onToggle: () => void; state: OverlayState; champ?: ChampionSummary; sd: StaticData | null }) {
-  const gold = t.goldDiff >= 0 ? `+${(t.goldDiff / 1000).toFixed(1)}k ouro` : `${(t.goldDiff / 1000).toFixed(1)}k ouro`
+  const gold = t.goldDiff >= 0 ? `+${dec(t.goldDiff / 1000)}k ouro` : `${dec(t.goldDiff / 1000)}k ouro`
   return (
     <div className={`overflow-hidden rounded-lg border ${open || top ? 'border-gold' : 'border-border'}`}>
       <button

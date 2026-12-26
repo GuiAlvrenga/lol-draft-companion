@@ -127,6 +127,14 @@ describe('página do campeão', () => {
     for (const t of [...page.weaknesses, ...page.strengths]) expect(t.text).not.toMatch(/\b(da|do) Kai/)
   })
 
+  it('não diz que você escala bem quando o fim do jogo também é ruim', () => {
+    const at = (min: number, win: boolean, i: number): MatchRecord => ({ ...matches[0], championKey: '145', lane: 'BOTTOM', at: min * 1000 + i, durationSec: min * 60, win })
+    const list = [at(20, false, 1), at(20, false, 2), at(20, false, 3), at(38, true, 1), at(38, false, 2), at(38, false, 3), at(38, false, 4)]
+    const make = (m: MatchRecord[]) => buildChampionPage({ championKey: '145', championId: 'Kaisa', poolLanes: [], lane: 'BOTTOM', matches: m, overview, counters, team, sd, csTarget: 7, stackOverrides: {}, names })
+    expect(make(list).durationTip).toBeNull()
+    expect(make([...list, at(38, true, 5), at(38, true, 6)]).durationTip).toMatch(/escala bem/)
+  })
+
   it('counters, forte contra, sinergia (com o seu histórico com o suporte) e bans', () => {
     expect(page.counters.map((r) => r.championKey)).toEqual(['96', '221', '119'])
     expect(page.strongAgainst.map((r) => r.championKey)).toEqual(['81', '51'])

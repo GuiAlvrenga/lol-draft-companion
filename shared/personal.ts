@@ -45,3 +45,23 @@ export function personalVs(matches: MatchRecord[]): Record<string, PersonalVs> {
   }
   return out
 }
+
+export interface ChampionRecord {
+  games: number
+  wins: number
+  /** As últimas 5, da mais antiga para a mais nova. */
+  last: { at: number; win: boolean }[]
+}
+
+/** Os seus jogos com cada campeão em Summoner's Rift, em todo o histórico (a lista vem da mais nova para a mais antiga). */
+export function championRecords(matches: MatchRecord[]): Record<string, ChampionRecord> {
+  const out: Record<string, ChampionRecord> = {}
+  for (const m of matches) {
+    if (m.win === null || (m.mode ?? 'SR') !== 'SR') continue
+    const r = (out[m.championKey] ??= { games: 0, wins: 0, last: [] })
+    r.games++
+    if (m.win) r.wins++
+    if (r.last.length < 5) r.last.unshift({ at: m.at, win: m.win })
+  }
+  return out
+}

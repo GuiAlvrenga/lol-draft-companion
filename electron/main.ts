@@ -425,7 +425,6 @@ function registerIpc(): void {
   ipcMain.handle('store:setNote', (_e, key: string, text: string) => store.setNote(String(key), String(text)))
 
   ipcMain.handle('lcu:getStatus', () => lcu.getStatus())
-  ipcMain.handle('lcu:getPersonalStats', () => lcu.getPersonalStats())
 
   ipcMain.handle('draft:getState', () => draft!.getState())
   ipcMain.handle('draft:setEnemyLane', (_e, cellId: number, lane: Lane | null) => draft!.setEnemyLane(Number(cellId), lane))
