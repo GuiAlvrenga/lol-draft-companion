@@ -211,7 +211,7 @@ export class DraftService {
     const myList = myLane ? await this.stats.laneList(myLane) : null
     const metaCands = metaCandidates(myList, unavailable)
     const enemyLanesPresent = [...new Set(enemies.filter((e) => e.championKey && e.lane).map((e) => e.lane!))]
-    const hasAllies = allies.some((a) => !a.isMe && a.championKey && !a.hover)
+    const hasAllies = allies.some((a) => !a.isMe && a.championKey)
 
     const jobs: Promise<unknown>[] = []
     for (const lane of ALL_LANES) jobs.push(cache.loadList(this.stats, lane))

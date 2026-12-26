@@ -500,6 +500,18 @@ export interface ScoreBreakdown {
   tierBonus: number
 }
 
+/** O que cada número da pool compara: um campeão, a dupla ou a média com um time. */
+export type PickSignalId = 'lane' | 'enemyPartner' | 'myPartner' | 'allies' | 'enemies'
+
+export interface PickSignal {
+  id: PickSignalId
+  /** Campeões comparados (vazio = ainda não escolheram). */
+  keys: string[]
+  /** Win rate ajustado à média do elo (média, quando são vários campeões). */
+  wr: number | null
+  games: number
+}
+
 export interface Recommendation {
   championKey: string
   score: number
@@ -507,6 +519,7 @@ export interface Recommendation {
   tier: Tier | null
   /** Motivos curtos exibidos no card (ex.: "Time precisa de AP"). */
   reasons: string[]
+  signals: PickSignal[]
   /** Condição do Tier 3 cumprida (ou não). */
   conditionMet: boolean | null
 }
