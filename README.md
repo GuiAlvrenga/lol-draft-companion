@@ -45,6 +45,11 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.8.0
+
+- **Sua pool no Draft, mais clara**: no topo fica a melhor escolha, com a win rate contra o ADC deles, contra o suporte deles, com o seu suporte, com o seu time e contra o time deles. Embaixo, a pool inteira lado a lado, com uma coroa no melhor de cada coluna. Clicar em um campeão mostra os números dele no quadro de cima.
+- **Nota com os suportes**: na rota de baixo, a nota agora dá peso próprio ao seu suporte e ao suporte deles. Nas outras rotas a conta não mudou.
+
 ## Novidades da 1.7.0
 
 - **Suas contas** (Histórico): o app identifica cada conta que entra no cliente. O calendário e a evolução de PDL mostram só a principal; clicar em uma smurf mostra as partidas dela. A estrela troca a principal. As partidas antigas (as últimas 60 de cada conta) são separadas quando a conta entra uma vez com o app aberto. Tudo fica no seu computador.

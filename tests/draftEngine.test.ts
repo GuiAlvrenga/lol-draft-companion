@@ -10,6 +10,7 @@ import {
   conditionMet,
   laneMatchups,
   parseSession,
+  pickSignals,
   scoreCandidate,
   suggestBans,
   type LaneDistribution,
@@ -175,5 +176,58 @@ describe('pontuação com dados reais (Azir mid)', () => {
     expect(fullAd.conditionMet).toBe(true)
     expect(mixed.conditionMet).toBe(false)
     expect(fullAd.score - mixed.score).toBe(20)
+  })
+})
+
+describe('comparação da pool na rota de baixo', () => {
+  const slot = (cellId: number, championKey: string | null, lane: Lane | null, extra: Partial<DraftSlot> = {}): DraftSlot => ({
+    cellId, championKey, hover: false, lane, laneFromOverride: false, laneFromClient: true, isMe: false, isLaneOpponent: false, name: null, ...extra,
+  })
+  // Média do elo em 51%: tudo aparece 1 ponto abaixo do valor cru.
+  const wr = (vsWr: number, n = 5000) => ({ vsWr, n })
+  const vs: Record<string, Record<string, Record<string, ReturnType<typeof wr>>>> = {
+    '222': { BOTTOM: { '119': wr(53) }, UTILITY: { '111': wr(50) } },
+    '51': { BOTTOM: { '119': wr(53) }, UTILITY: { '111': wr(50) } },
+  }
+  const duo: Record<string, Record<string, ReturnType<typeof wr>>> = {
+    '222': { UTILITY: wr(55), TOP: wr(51) },
+    '51': { UTILITY: wr(47), TOP: wr(51) },
+  }
+  const view = {
+    laneList: (l: Lane) => (l === 'BOTTOM' ? { avgWr: 51, champions: {} } : null),
+    counters: (k: string, _l: Lane, v: Lane) => (vs[k]?.[v] ? { avgWr: 51, vs: vs[k][v] } : null),
+    team: (k: string) => ({ byLane: { UTILITY: { '412': duo[k].UTILITY }, TOP: { '54': duo[k].TOP } } }),
+  } as unknown as StatsView
+  const ctx = (over: Partial<{ allies: DraftSlot[]; enemies: DraftSlot[] }> = {}) => ({
+    myCellId: 3,
+    myLane: 'BOTTOM' as Lane,
+    allies: [slot(0, '54', 'TOP'), slot(3, null, 'BOTTOM', { isMe: true }), slot(4, '412', 'UTILITY')],
+    enemies: [slot(8, '119', 'BOTTOM', { isLaneOpponent: true }), slot(9, '111', 'UTILITY')],
+    unavailable: new Set<string>(),
+    champs,
+    ...over,
+  })
+
+  it('separa ADC deles, suporte deles, seu suporte e os dois times', () => {
+    const s = Object.fromEntries(pickSignals('222', ctx(), view).map((x) => [x.id, x]))
+    expect(s.lane).toMatchObject({ keys: ['119'], wr: 52 })
+    expect(s.enemyPartner).toMatchObject({ keys: ['111'], wr: 49 })
+    expect(s.myPartner).toMatchObject({ keys: ['412'], wr: 54 })
+    expect(s.allies).toMatchObject({ keys: ['54', '412'], wr: 52 })
+    expect(s.enemies).toMatchObject({ keys: ['119', '111'], wr: 50.5 })
+  })
+
+  it('fica sem número enquanto o suporte deles não escolhe', () => {
+    const c = ctx({ enemies: [slot(8, '119', 'BOTTOM', { isLaneOpponent: true }), slot(9, null, null)] })
+    expect(pickSignals('222', c, view).find((x) => x.id === 'enemyPartner')).toEqual({ id: 'enemyPartner', keys: [], wr: null, games: 0 })
+  })
+
+  it('a dupla com o seu suporte pesa na nota', () => {
+    // Iguais em tudo, menos com Thresh.
+    expect(scoreCandidate('222', ctx(), view, null).score).toBeGreaterThan(scoreCandidate('51', ctx(), view, null).score + 5)
+  })
+
+  it('fora da rota de baixo não compara suportes', () => {
+    expect(pickSignals('222', { ...ctx(), myLane: 'MIDDLE' }, view).map((x) => x.id)).toEqual(['lane', 'allies', 'enemies'])
   })
 })

@@ -71,12 +71,12 @@ export function PickBoard({ recs, draft }: { recs: Recommendation[]; draft: Draf
               <Crown size={11} className="text-gold" /> melhor da coluna
             </span>
           </div>
-          <div className="grid gap-x-1" style={{ gridTemplateColumns: `50px repeat(${open.signals.length}, minmax(0, 1fr)) 34px` }}>
+          <div className="grid gap-x-1" style={{ gridTemplateColumns: `46px repeat(${open.signals.length}, minmax(0, 1fr)) 28px` }}>
             <span />
             {open.signals.map((s) => (
               <div key={s.id} className="flex flex-col items-center gap-1 pb-1.5" title={names[s.id].text}>
                 <Faces signal={s} size={24} />
-                <span className="whitespace-nowrap text-[9.5px] text-muted">{names[s.id].short}</span>
+                <span className="whitespace-nowrap text-[8.5px] text-muted xl:text-[9.5px]">{names[s.id].short}</span>
               </div>
             ))}
             <span className="self-end pb-1.5 text-center text-[9.5px] text-muted">Nota</span>
@@ -158,7 +158,7 @@ function PickHero({ rec, place, locked, best, names }: { rec: Recommendation; pl
         {rec.signals.map((s) => {
           const t = tone(s)
           return (
-            <div key={s.id} className="grid grid-cols-[62px_1fr_46px_50px] items-center gap-2 border-t border-border/70 py-1 text-[12.5px]" title={s.games ? `${s.games.toLocaleString('pt-BR')} jogos` : undefined}>
+            <div key={s.id} className="grid grid-cols-[62px_1fr_auto_50px] items-center gap-2 border-t border-border/70 py-1 text-[12.5px]" title={s.games ? `${s.games.toLocaleString('pt-BR')} jogos` : undefined}>
               <span className="flex justify-center">
                 <Faces signal={s} size={24} />
               </span>
@@ -166,8 +166,8 @@ function PickHero({ rec, place, locked, best, names }: { rec: Recommendation; pl
                 {names[s.id].text}
                 {names[s.id].role && <span className="ml-1.5 text-[10.5px] text-muted">{names[s.id].role}</span>}
               </span>
-              <span className={`text-right text-[12px] ${TEXT[t]}`}>{WORD[t]}</span>
-              <span className={`text-right font-semibold tabular-nums ${TEXT[t]}`}>{s.wr !== null ? pct(s.wr) : s.keys.length ? 'sem dados' : '—'}</span>
+              <span className={`whitespace-nowrap text-right text-[12px] ${TEXT[t]}`}>{s.wr === null && s.keys.length ? 'sem dados' : WORD[t]}</span>
+              <span className={`text-right font-semibold tabular-nums ${TEXT[t]}`}>{s.wr !== null ? pct(s.wr) : '—'}</span>
             </div>
           )
         })}
@@ -184,11 +184,11 @@ function PickRow({ rec, active, best, onClick }: { rec: Recommendation; active: 
       onClick={onClick}
       title={`Ver ${champ?.name ?? ''}`}
       className={`grid w-full items-center gap-x-1 rounded-md border-t border-border/70 py-0.5 ${active ? 'bg-gold/10' : 'hover:bg-surface-2'}`}
-      style={{ gridTemplateColumns: `50px repeat(${rec.signals.length}, minmax(0, 1fr)) 34px` }}
+      style={{ gridTemplateColumns: `46px repeat(${rec.signals.length}, minmax(0, 1fr)) 28px` }}
     >
-      <span className="flex flex-col items-center gap-0.5">
-        <ChampionIcon champion={champ} size={26} />
-        <span className="max-w-[50px] truncate text-[9.5px] text-muted">{champ?.name}</span>
+      <span className="flex flex-col items-center">
+        <ChampionIcon champion={champ} size={24} />
+        <span className="max-w-[46px] truncate text-[9.5px] leading-[12px] text-muted">{champ?.name}</span>
       </span>
       {rec.signals.map((s) => {
         const top = s.wr !== null && s.wr === best[s.id]

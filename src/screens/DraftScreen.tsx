@@ -302,7 +302,7 @@ function Recommendations({ draft }: { draft: DraftState }) {
   const ban = draft.bans[0]
 
   return (
-    <aside className="flex w-[392px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-surface/60">
+    <aside className="flex w-[360px] shrink-0 xl:w-[392px] flex-col overflow-hidden rounded-xl border border-border bg-surface/60">
       <div className="grid grid-cols-2 border-b border-border">
         {(['pool', 'meta'] as const).map((t) => (
           <button
