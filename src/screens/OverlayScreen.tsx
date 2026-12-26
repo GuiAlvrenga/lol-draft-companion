@@ -181,8 +181,10 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
   // Faixa: só o objetivo que nasce em até 90 s (ou que já está vivo).
   const soon = blocks.timers ? (state.upcoming ?? []).find((o) => o.spawnAt - state.gameTime <= 90) : undefined
   const start = state.build?.startItems ?? []
+  // Começo da partida: os itens iniciais que ainda faltam comprar.
+  const startBuy = !state.loading && state.shopping?.kind === 'start' ? state.shopping.parts.filter((p) => p.status !== 'owned') : []
   return (
-    <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy ? 'border-positive/70' : 'border-gold/30'}`}>
+    <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy || startBuy.some((p) => p.status !== 'wait') ? 'border-positive/70' : 'border-gold/30'}`}>
       <DragHandle />
       <ChampImg champ={me} version={sd?.version ?? null} size={36} />
       <div className="flex min-w-0 items-center gap-2">
@@ -195,6 +197,16 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
                 {state.matchupWr.toFixed(1)}%
               </span>
             )}
+          </>
+        ) : startBuy.length > 0 ? (
+          <>
+            <span className="text-[11px] text-muted">Comece com</span>
+            {startBuy.map((p) => (
+              <span key={p.id} className={`relative shrink-0 rounded-md border-2 p-px ${p.status === 'wait' ? 'border-border' : 'border-positive bg-positive/20'}`}>
+                <ItemIcon id={p.id} sd={sd} size={30} />
+                {p.count > 1 && <span className="absolute bottom-0 right-0 rounded-tl bg-base/90 px-1 text-[10.5px] font-bold leading-tight text-text">{p.count}</span>}
+              </span>
+            ))}
           </>
         ) : buy ? (
           <>

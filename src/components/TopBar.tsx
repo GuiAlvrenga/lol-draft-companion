@@ -53,7 +53,7 @@ export function TopBar() {
       <UpdateChip />
 
       {screen === 'draft' && data && (
-        <label className="no-drag absolute left-1/2 flex -translate-x-1/2 items-center gap-2 text-[13px] font-medium">
+        <label className="no-drag flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] font-medium">
           <Toggle label="Auto-Accept" checked={data.settings.autoAccept} onChange={(v) => void updateSettings({ autoAccept: v })} />
           Auto-Accept
         </label>

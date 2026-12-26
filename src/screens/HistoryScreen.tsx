@@ -9,6 +9,7 @@ import { MatchAnalysisCard } from '../components/MatchAnalysisCard'
 import { MatchCalendar } from '../components/MatchCalendar'
 import { MatchXray } from '../components/MatchXray'
 import { WeeklyGoalCard } from '../components/WeeklyGoalCard'
+import { ItemIcon } from '../components/build'
 import { ChampionIcon } from '../components/ui'
 import { laneLabel } from '../lib/format'
 import { useApp } from '../store/appStore'
@@ -93,33 +94,9 @@ export function HistoryScreen() {
           </section>
           <section className="col-span-2 rounded-xl border border-border bg-surface/60 p-4">
             <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Últimas partidas</h3>
-            <div className="divide-y divide-border">
+            <div className="flex flex-col gap-1.5">
               {all.slice(0, 40).map((h) => (
-                <button key={h.at} type="button" title="Ver a análise da partida" onClick={() => open(h)} className="flex w-full items-center gap-3 py-2 text-left text-[12.5px] hover:bg-gold/[0.04]">
-                  <Result win={h.win} />
-                  <ChampionIcon champion={championsByKey[h.championKey]} size={28} />
-                  <span className="w-[150px] truncate">
-                    {championsByKey[h.championKey]?.name ?? h.championKey}
-                    {h.enemyKey && <span className="text-muted"> vs {championsByKey[h.enemyKey]?.name ?? '?'}</span>}
-                  </span>
-                  <span className="w-[40px] text-muted">{h.lane ? laneLabel[h.lane] : ''}</span>
-                  <span className="w-[70px] tabular-nums">
-                    {h.kills}/{h.deaths}/{h.assists}
-                  </span>
-                  <span className="w-[110px] tabular-nums text-muted">
-                    {h.cs} CS ({csPerMin(h).toFixed(1)}/min)
-                  </span>
-                  <span className="w-[60px] tabular-nums text-muted">{Math.round(h.durationSec / 60)} min</span>
-                  <span className="w-[70px] tabular-nums">
-                    {h.mode && h.mode !== 'SR' ? (
-                      <span className="text-[11px] text-sky-300">{h.mode === 'ARAM' ? 'ARAM' : 'Arena'}</span>
-                    ) : (
-                      <LpDelta rec={h} />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-muted">{h.buildLabel ? `Build: ${h.buildLabel}` : ''}</span>
-                  <span className="text-[11px] text-muted">{new Date(h.at).toLocaleDateString('pt-BR')}</span>
-                </button>
+                <MatchRow key={h.at} h={h} onOpen={() => open(h)} />
               ))}
             </div>
           </section>
@@ -342,11 +319,66 @@ function MetricBox({ m, csTarget }: { m: Metric; csTarget: number | null }) {
   )
 }
 
-function LpDelta({ rec }: { rec: MatchRecord }) {
+/** Uma partida da lista: a cor diz o resultado, o retrato pequeno é o seu oponente. */
+function MatchRow({ h, onOpen }: { h: MatchRecord; onOpen: () => void }) {
+  const champs = useApp((s) => s.championsByKey)
+  const sd = useApp((s) => s.staticData)
+  const me = champs[h.championKey]
+  const enemy = h.enemyKey ? champs[h.enemyKey] : undefined
+  const tone =
+    h.win === null
+      ? 'border-l-border bg-surface/50 hover:bg-surface-2/60'
+      : h.win
+        ? 'border-l-positive bg-positive/[0.08] hover:bg-positive/[0.14]'
+        : 'border-l-negative bg-negative/[0.08] hover:bg-negative/[0.14]'
+  const ring = h.win === null ? 'border-border' : h.win ? 'border-positive' : 'border-negative'
+  const result = h.win === null ? 'Sem resultado' : h.win ? 'Vitória' : 'Derrota'
+  const title = [
+    `${result}: ${me?.name ?? '?'}${enemy ? ` contra ${enemy.name}` : ''}${h.lane ? ` (${laneLabel[h.lane]})` : ''}`,
+    h.buildLabel ? `Build: ${h.buildLabel}` : '',
+    'Clique para ver a análise da partida',
+  ]
+  return (
+    <button type="button" title={title.filter(Boolean).join('\n')} aria-label={title[0]} onClick={onOpen} className={`flex w-full items-center gap-4 rounded-lg border-l-4 px-3 py-2 text-left ${tone}`}>
+      <span className="relative mr-1 shrink-0">
+        <ChampionIcon champion={me} size={42} className={`!rounded-full border-2 ${ring}`} />
+        {enemy && <ChampionIcon champion={enemy} size={22} className="absolute -bottom-0.5 -right-2 !rounded-full" />}
+      </span>
+      <span className="w-[86px] shrink-0 text-[15px] font-semibold tabular-nums">
+        {h.kills}
+        <span className="text-muted">/</span>
+        <span className="text-negative">{h.deaths}</span>
+        <span className="text-muted">/</span>
+        {h.assists}
+      </span>
+      <span className="flex min-w-0 flex-1 gap-1">
+        {(h.items ?? []).map((id, i) => (
+          <ItemIcon key={`${id}-${i}`} id={id} sd={sd} size={26} />
+        ))}
+      </span>
+      <span className="w-[96px] shrink-0 text-right text-[11.5px] leading-snug tabular-nums text-muted">
+        {csPerMin(h).toFixed(1)} CS/min
+        <br />
+        {Math.round(h.durationSec / 60)} min
+      </span>
+      <span className="w-[76px] shrink-0 text-right">
+        {h.mode && h.mode !== 'SR' ? <span className="text-[11px] text-sky-300">{h.mode === 'ARAM' ? 'ARAM' : 'Arena'}</span> : <LpArrow rec={h} />}
+      </span>
+      <span className="w-[72px] shrink-0 text-right text-[11px] tabular-nums text-muted">{new Date(h.at).toLocaleDateString('pt-BR')}</span>
+    </button>
+  )
+}
+
+function LpArrow({ rec }: { rec: MatchRecord }) {
   if (!rec.lp) return null
-  if (rec.lp.delta === null) return <span className="text-[11px] text-muted">PDL…</span>
   const d = rec.lp.delta
-  return <span className={`text-[12px] font-semibold ${d > 0 ? 'text-positive' : d < 0 ? 'text-negative' : 'text-muted'}`}>{`${d > 0 ? '+' : ''}${d} PDL`}</span>
+  if (d === null) return <span className="text-[11px] text-muted">PDL…</span>
+  return (
+    <span className={`inline-flex items-center gap-1 text-[14px] font-semibold tabular-nums ${d > 0 ? 'text-positive' : d < 0 ? 'text-negative' : 'text-muted'}`} title={`${d > 0 ? '+' : ''}${d} PDL`}>
+      {d > 0 ? <ArrowUp size={14} /> : d < 0 ? <ArrowDown size={14} /> : null}
+      {Math.abs(d)}
+    </span>
+  )
 }
 
 function Result({ win }: { win: boolean | null }) {

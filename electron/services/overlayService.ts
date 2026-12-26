@@ -220,7 +220,8 @@ export class OverlayService {
           // Na tela de carregamento a API ainda não abriu: todo mundo começa com 500 no Rift.
           gold: loading && sr ? 500 : currentGold,
           nextId,
-          startItems: build.startItems,
+          // Build sem item inicial (amostra pequena): usa o de outra build do mesmo campeão.
+          startItems: build.startItems.length ? build.startItems : (builds?.players.find((p) => p.build?.startItems.length)?.build?.startItems ?? []),
           boots: build.boots,
           inventory: me.items.map((i) => ({ id: i.itemID, count: i.count ?? 1 })),
           sd,
@@ -320,7 +321,8 @@ export class OverlayService {
       isDead: Boolean(me.isDead),
       lane: { me: laneSide(me, champs, sd), enemy: opponent ? laneSide(opponent, champs, sd) : null },
       cs: gameTime >= 60 ? { perMin: Math.round((me.scores.creepScore / (gameTime / 60)) * 10) / 10, target: this.opts.csTarget?.() ?? 7 } : null,
-      buyAlert: buyAlert(nextId, currentGold, owned, sd),
+      // Enquanto faltam os itens iniciais, o aviso não manda gastar o ouro em outra peça.
+      buyAlert: shopping?.kind === 'start' ? null : buyAlert(nextId, currentGold, owned, sd),
       teamGold: mode === 'ARENA' ? null : teamGold(data, me, sd),
       resists: enemyResists(data, me, champs, sd),
       objectives: sr ? objectives(data, me) : null,
