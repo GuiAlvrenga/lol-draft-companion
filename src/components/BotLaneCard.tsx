@@ -74,19 +74,20 @@ export function BotLaneCard({ bot }: { bot: BotLaneAnalysis }) {
   const showPicks = bot.bestPartners.length > 0 || bot.threats.length > 0
 
   return (
-    <div className="rounded-xl border border-border bg-surface/60 p-4">
+    <div className="@container rounded-xl border border-border bg-surface/60 p-4">
       <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
         <Swords size={13} /> Bot lane 2v2
         <span className="ml-auto font-normal normal-case tracking-normal text-muted">Lolalytics</span>
       </div>
 
-      <div className={`grid gap-4 ${showPicks ? 'grid-cols-[1fr_230px]' : 'grid-cols-1'}`}>
+      {/* O card também aparece na coluna estreita do Draft travado: as listas só ficam ao lado quando cabem. */}
+      <div className={`grid grid-cols-1 gap-4 ${showPicks ? '@[600px]:grid-cols-[1fr_230px]' : ''}`}>
         <div className="min-w-0">
-          <div className="mb-2 flex items-center justify-between rounded-xl bg-surface-2/70 px-3 py-2.5">
+          <div className="mb-2 flex items-center justify-between rounded-xl bg-surface-2/70 px-1 py-2.5 @[360px]:px-3">
             <Duo a={allyAdc} b={allySup} meKey={bot.me} champs={champs} />
             <div className="text-center">
-              <div className={`text-[26px] font-bold tabular-nums ${TEXT[scoreTone]}`}>{bot.score !== null ? pct(bot.score) : '—'}</div>
-              <div className={`text-[11.5px] ${bot.score === null ? 'text-muted' : TEXT[scoreTone]}`}>{verdict}</div>
+              <div className={`text-[20px] font-bold @[360px]:text-[26px] tabular-nums ${TEXT[scoreTone]}`}>{bot.score !== null ? pct(bot.score) : '—'}</div>
+              <div className={`text-[10.5px] @[360px]:text-[11.5px] ${bot.score === null ? 'text-muted' : TEXT[scoreTone]}`}>{verdict}</div>
             </div>
             <Duo a={bot.enemyAdc} b={bot.enemySup} champs={champs} />
           </div>
@@ -94,7 +95,7 @@ export function BotLaneCard({ bot }: { bot: BotLaneAnalysis }) {
           {bot.lines.map((l) => {
             const t = tone(l.wr, l.id === 'theirDuo')
             return (
-              <div key={l.id} className="grid grid-cols-[64px_1fr_54px_86px] items-center gap-2.5 border-t border-border py-2 text-[12.5px]">
+              <div key={l.id} title={`${l.games.toLocaleString('pt-BR')} jogos`} className="grid grid-cols-[64px_1fr_54px] items-center gap-2.5 @[360px]:grid-cols-[64px_1fr_54px_86px] border-t border-border py-2 text-[12.5px]">
                 <div className="flex items-center gap-1">
                   <ChampionIcon champion={champs[l.keys[0]]} size={24} />
                   <span className="text-[10px] text-muted">{l.id === 'vsAdc' || l.id === 'vsSup' ? 'vs' : '+'}</span>
@@ -107,7 +108,7 @@ export function BotLaneCard({ bot }: { bot: BotLaneAnalysis }) {
                   </div>
                 </div>
                 <div className={`text-right font-semibold tabular-nums ${TEXT[t]}`}>{pct(l.wr)}</div>
-                <div className="text-right text-[11px] tabular-nums text-muted">{l.games.toLocaleString('pt-BR')} jogos</div>
+                <div className="hidden text-right text-[11px] tabular-nums text-muted @[360px]:block">{l.games.toLocaleString('pt-BR')} jogos</div>
               </div>
             )
           })}
@@ -122,7 +123,7 @@ export function BotLaneCard({ bot }: { bot: BotLaneAnalysis }) {
         </div>
 
         {showPicks && (
-          <div className="space-y-3 border-l border-border pl-4">
+          <div className="space-y-3 border-t border-border pt-3 @[600px]:border-l @[600px]:border-t-0 @[600px]:pl-4 @[600px]:pt-0">
             <PickList
               title={adcRole ? 'Melhores suportes com você' : 'Melhores ADCs com você'}
               hint={adcRole ? 'Para sugerir ao seu suporte.' : 'Para sugerir ao seu ADC.'}
