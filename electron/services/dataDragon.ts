@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rm, stat, writeFile, rename } from 'node:fs/promises'
 import { dirname, join, normalize, sep } from 'node:path'
-import type { ChampionSummary, DataStatus, StaticData } from '../../shared/types'
+import type { ChampionSummary, DataStatus, ItemStats, StaticData } from '../../shared/types'
 
 /**
  * Download e cache local do Riot Data Dragon, por patch.
@@ -21,6 +21,17 @@ type Fetcher = (url: string) => Promise<Response>
 interface Meta {
   version: string
   lastSync: number
+}
+
+/** Atributos que o Data Dragon só traz no texto do item. */
+export function describedStats(description: string): Pick<ItemStats, 'haste' | 'lethality' | 'armorPen' | 'magicPen'> {
+  const block = (description.split('</stats>')[0] ?? '').replace(/<[^>]+>/g, '')
+  const n = (re: RegExp) => Number(block.match(re)?.[1] ?? 0)
+  const haste = n(/(\d+)\s+de Acelera[çc][ãa]o de Habilidade/i)
+  const lethality = n(/(\d+)\s+de Letalidade/i)
+  const armorPen = n(/(\d+)%\s+de Penetra[çc][ãa]o de Armadura/i)
+  const magicPen = n(/(\d+)%\s+de Penetra[çc][ãa]o M[áa]gica/i)
+  return { ...(haste ? { haste } : {}), ...(lethality ? { lethality } : {}), ...(armorPen ? { armorPen } : {}), ...(magicPen ? { magicPen } : {}) }
 }
 
 export class DataDragon {
@@ -187,6 +198,13 @@ export class DataDragon {
           ...(st.FlatPhysicalDamageMod ? { ad: st.FlatPhysicalDamageMod } : {}),
           ...(st.FlatMagicDamageMod ? { ap: st.FlatMagicDamageMod } : {}),
           ...(st.PercentAttackSpeedMod ? { as: Math.round(st.PercentAttackSpeedMod * 100) } : {}),
+          ...(st.FlatCritChanceMod ? { crit: Math.round(st.FlatCritChanceMod * 100) } : {}),
+          ...(st.FlatHPPoolMod ? { hp: st.FlatHPPoolMod } : {}),
+          ...(st.FlatMPPoolMod ? { mana: st.FlatMPPoolMod } : {}),
+          ...(st.FlatArmorMod ? { armor: st.FlatArmorMod } : {}),
+          ...(st.FlatSpellBlockMod ? { mr: st.FlatSpellBlockMod } : {}),
+          ...(st.PercentLifeStealMod ? { lifesteal: Math.round(st.PercentLifeStealMod * 100) } : {}),
+          ...describedStats(it.description),
         }
         out.items[id] = {
           name: it.name,

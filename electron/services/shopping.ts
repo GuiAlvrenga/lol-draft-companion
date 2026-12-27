@@ -1,8 +1,11 @@
+import { buyPlan, hasPassive, type FighterStats, type FightStyle } from './buyValue'
 import type { ShoppingList, ShoppingPart, StaticData } from '../../shared/types'
 
 /**
  * Lista de compras: o que falta para o próximo item, com o preço de cada peça
  * já descontando o que está no inventário, e o que o ouro atual paga.
+ * Com os seus atributos da partida, a ordem é pelo que mais ajuda agora
+ * (buyValue.ts); sem eles, pela peça mais cara que cabe.
  */
 
 type Items = StaticData['items']
@@ -39,7 +42,16 @@ function markAffordable(parts: ShoppingPart[], gold: number): void {
   }
 }
 
-export function itemShopping(itemId: number, owned: number[], gold: number, sd: StaticData): ShoppingList | null {
+/** Você na partida: atributos, jeito do campeão e espaços livres no inventário. */
+export interface Buyer {
+  stats: FighterStats
+  style: FightStyle
+  freeSlots?: number
+  /** Item da build depois do atual. */
+  laterId?: number | null
+}
+
+export function itemShopping(itemId: number, owned: number[], gold: number, sd: StaticData, buyer?: Buyer | null): ShoppingList | null {
   const it = sd.items[String(itemId)]
   if (!it) return null
   const missing = missingPrice(itemId, owned, sd)
@@ -51,15 +63,29 @@ export function itemShopping(itemId: number, owned: number[], gold: number, sd: 
     partsPrice += price
     parts.push({ id: c, count: 1, price, status: price === 0 ? 'owned' : 'wait' })
   }
-  markAffordable(parts, gold)
+  let save: ShoppingList['save'] = null
+  if (buyer && gold < missing) {
+    const plan = buyPlan({ itemId, laterId: buyer.laterId, owned, gold, sd, ...buyer })
+    save = plan.save
+    plan.picks.forEach((pick, i) => {
+      const status = i === 0 ? 'first' : 'afford'
+      const gain = hasPassive(pick.id) ? 0 : Math.round(pick.damage * 100)
+      const forId = plan.itemId === itemId ? pick.parent : plan.itemId
+      const direct = parts.find((p) => p.id === pick.id && p.status === 'wait' && !p.forId && pick.parent === itemId)
+      const same = parts.find((p) => p.id === pick.id && p.forId === forId)
+      if (direct) Object.assign(direct, { status, gain })
+      else if (same) Object.assign(same, { count: same.count + 1, price: same.price + pick.price, gain: (same.gain ?? 0) + gain })
+      else parts.push({ id: pick.id, count: 1, price: pick.price, status, forId, gain })
+    })
+  } else markAffordable(parts, gold)
   // Nenhuma peça cabe no ouro: procura uma peça menor dentro delas.
-  if (gold < missing && !parts.some((p) => p.status === 'first')) {
+  if (!buyer && gold < missing && !parts.some((p) => p.status === 'first')) {
     const small = smallerPart(parts.filter((p) => p.status === 'wait').map((p) => p.id), owned, gold, sd)
     if (small) parts.unshift(small)
   }
   const order: Record<ShoppingPart['status'], number> = { first: 0, afford: 1, wait: 2, owned: 3 }
   parts.sort((a, b) => order[a.status] - order[b.status])
-  return { kind: 'item', itemId, total: it.gold, missing, canFinish: gold >= missing, combine: Math.max(0, missing - partsPrice), parts, boots: null }
+  return { kind: 'item', itemId, total: it.gold, missing, canFinish: gold >= missing, combine: Math.max(0, missing - partsPrice), parts, save, boots: null }
 }
 
 function smallerPart(ids: number[], owned: number[], gold: number, sd: StaticData): ShoppingPart | null {
@@ -109,13 +135,14 @@ export function buildShopping(a: {
   boots: number | null
   inventory: { id: number; count: number }[]
   sd: StaticData
+  buyer?: Buyer | null
 }): ShoppingList | null {
   const owned = a.inventory.map((i) => i.id)
   if (a.gameTime < START_UNTIL_SEC) {
     const start = startShopping(a.startItems, a.inventory, a.gold, a.sd)
     if (start && start.missing > 0) return start
   }
-  const list = a.nextId && !a.loading ? itemShopping(a.nextId, owned, a.gold, a.sd) : null
+  const list = a.nextId && !a.loading ? itemShopping(a.nextId, owned, a.gold, a.sd, a.buyer) : null
   if (!list) return null
   // Bota pronta = qualquer bota acima da básica (300 de ouro).
   const hasBoots = owned.some((id) => a.sd.items[String(id)]?.tags.includes('Boots') && a.sd.items[String(id)].gold >= 900)

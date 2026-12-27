@@ -599,7 +599,7 @@ function Shopping({ list, gold, sd }: { list: ShoppingList; gold: number | null;
                 <span className="flex items-center gap-1 text-[11px] text-muted"><Check size={11} /> comprado</span>
               ) : (
                 <>
-                  <span className={`text-[11px] ${buy ? 'text-positive' : 'text-muted'}`}>{p.status === 'first' ? 'compre primeiro' : p.status === 'afford' ? 'também dá' : 'pode esperar'}</span>
+                  <span className={`text-[11px] ${buy ? 'text-positive' : 'text-muted'}`}>{p.status === 'wait' ? 'pode esperar' : p.gain ? `+${p.gain}% de dano` : p.status === 'first' ? 'mais útil agora' : 'também dá'}</span>
                   <span className={`w-[42px] text-right font-semibold tabular-nums ${buy ? 'text-positive' : ''}`}>{money(p.price)}</span>
                 </>
               )}
@@ -607,6 +607,14 @@ function Shopping({ list, gold, sd }: { list: ShoppingList; gold: number | null;
           )
         })}
       </div>
+      {list.save && (
+        <div className="mt-1 flex items-center gap-2 px-2 text-[11.5px] text-gold">
+          <ItemIcon id={list.save.id} sd={sd} size={18} />
+          <span className="min-w-0 flex-1">
+            Faltam {money(list.save.missing)} para {name(list.save.id)}{list.save.gain > 0 && `: +${list.save.gain}% de dano`}
+          </span>
+        </div>
+      )}
       {list.kind === 'item' && list.combine > 0 && list.parts.length > 0 && (
         <div className="mt-1 flex justify-between px-2 text-[11px] tabular-nums text-muted">
           <span>Fechar o item</span>
