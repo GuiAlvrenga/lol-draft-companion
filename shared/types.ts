@@ -687,6 +687,13 @@ export interface OtpPlayer {
   /** Posição no ranking de OTPs da região. */
   rank: number
   build: OtpBuild | null
+  /** Ícone de invocador (foto do perfil no LoL), quando conhecido. */
+  iconId?: number | null
+  /** Time, quando é pro. */
+  team?: string | null
+  kda?: number | null
+  /** Fração do dano do time que ele causa (0-1). */
+  damageShare?: number | null
   /** Builds diferentes que o player já jogou (usadas para achar os estilos). */
   variants?: OtpBuild[]
 }

@@ -17,6 +17,8 @@ function deeplolFetcher() {
       return Response.json(u.searchParams.get('platform_id') === 'KR' ? fx('deeplol_rank_azir_kr.json') : { data_list: [] })
     }
     if (u.pathname.endsWith('/master_build')) return Response.json(fx('deeplol_build_azir.json'))
+    if (u.pathname.endsWith('/summoner/summoner'))
+      return Response.json({ summoner_basic_info_dict: { profile_id: 7, pro_streamer_info_dict: { pro_team_al: '-' } } })
     return new Response('', { status: 404 })
   })
 }
@@ -83,9 +85,19 @@ describe('OtpBuilds', () => {
     expect(players.length).toBeLessThanOrEqual(3)
     expect(players[0].region).toBe('KR')
     expect(players[0].build?.runes).toBeTruthy()
+    expect(players[0].iconId).toBe(7)
+    expect(players[0].team).toBeNull()
     // Região do jogador (BR1) entra na busca.
     expect(fetcher.mock.calls.some(([u]) => String(u).includes('platform_id=BR1'))).toBe(true)
     expect(fetcher.mock.calls.some(([u]) => String(u).includes('lane=Middle'))).toBe(true)
+  })
+
+  it('sem a foto do player, a build aparece do mesmo jeito', async () => {
+    const ok = deeplolFetcher()
+    const otp = new OtpBuilds(join(tmpdir(), `otp-${Math.random()}`), async (u) => (u.includes('/summoner/') ? new Response('', { status: 500 }) : ok(u)))
+    const players = await otp.topPlayers('268', 'MIDDLE', null, 2)
+    expect(players[0].build).toBeTruthy()
+    expect(players[0].iconId).toBeNull()
   })
 
   it('usa o cache em disco na segunda vez', async () => {

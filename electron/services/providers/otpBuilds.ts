@@ -8,6 +8,7 @@ import type { Lane, OtpBuild, OtpPlayer, RunePage } from '../../../shared/types'
  *
  *   champion/mastery_rank  -> ranking dos especialistas do campeão por região e rota
  *   champion/master_build  -> runas, feitiços, itens e skills de um player
+ *   summoner/summoner      -> ícone de perfil e time do player
  *
  * O OneTricks.gg (preferido na spec) bloqueia acesso automático (HTTP 429),
  * por isso a fonte é o DeepLoL. Tudo fica em cache em disco.
@@ -18,6 +19,8 @@ type Fetcher = (url: string) => Promise<Response>
 const BASE = 'https://b2c-api-cdn.deeplol.gg/champion'
 const RANK_TTL_H = 12
 const BUILD_TTL_H = 12
+const PROFILE_TTL_H = 24 * 7
+const PROFILE_WAIT_MS = 2500
 
 export const DEEPLOL_LANE: Record<Lane, string> = {
   TOP: 'Top',
@@ -51,6 +54,8 @@ interface RankRow {
   games: number
   win_rate: number
   play_rate?: number
+  kda?: number
+  ds?: number
   puu_id: string
 }
 
@@ -90,9 +95,18 @@ export class OtpBuilds {
     if (rows.length === 0 && laneParam !== 'All') rows = (await Promise.all(regions.map((r) => this.ranking(championKey, 'All', r)))).flat()
 
     const picked = rankRows(rows).slice(0, limit)
-    const builds = await Promise.all(picked.map((r) => this.build(r.puu_id, r.platform_id, championKey, laneParam)))
+    // A foto é só um enfeite: se demorar, a lista sai sem ela (e fica no cache para a próxima vez).
+    const photo = (r: RankRow) => Promise.race([this.profile(r).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), PROFILE_WAIT_MS))])
+    const [builds, profiles] = await Promise.all([
+      Promise.all(picked.map((r) => this.build(r.puu_id, r.platform_id, championKey, laneParam))),
+      Promise.all(picked.map(photo)),
+    ])
     return picked.map((r, i) => ({
       id: r.puu_id,
+      iconId: profiles[i]?.iconId ?? null,
+      team: profiles[i]?.team ?? null,
+      kda: typeof r.kda === 'number' ? r.kda : null,
+      damageShare: typeof r.ds === 'number' ? r.ds : null,
       kind: playerKind(r.play_rate),
       playRate: typeof r.play_rate === 'number' ? r.play_rate : null,
       proStreamer: r.pro_streamer && r.pro_streamer !== '-' ? r.pro_streamer : null,
@@ -115,6 +129,17 @@ export class OtpBuilds {
     const url = `${BASE}/mastery_rank?platform_id=${region}&lane=${lane}&champion_id=${championKey}&cnt=10`
     const raw = (await this.cached(`rank_${championKey}_${lane}_${region}`, url, RANK_TTL_H)) as { data_list?: RankRow[] } | null
     return Array.isArray(raw?.data_list) ? raw.data_list.filter((r) => r.puu_id) : []
+  }
+
+  /** Ícone de perfil e time (se for pro) do player. */
+  private async profile(r: RankRow): Promise<{ iconId: number | null; team: string | null } | null> {
+    const q = `riot_id_name=${encodeURIComponent(r.riot_id_name)}&riot_id_tag_line=${encodeURIComponent(r.riot_id_tag_line)}&platform_id=${r.platform_id}`
+    const raw = (await this.cached(`profile_${r.puu_id.slice(0, 32)}_${r.platform_id}`, `${BASE.replace('/champion', '')}/summoner/summoner?${q}`, PROFILE_TTL_H)) as {
+      summoner_basic_info_dict?: { profile_id?: number; pro_streamer_info_dict?: { pro_team_al?: string } }
+    } | null
+    const i = raw?.summoner_basic_info_dict
+    const team = i?.pro_streamer_info_dict?.pro_team_al
+    return i ? { iconId: i.profile_id ?? null, team: team && team !== '-' ? team : null } : null
   }
 
   private async build(puuid: string, region: string, championKey: string, lane: string): Promise<{ main: OtpBuild | null; variants: OtpBuild[] } | null> {
