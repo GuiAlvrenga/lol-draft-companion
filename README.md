@@ -45,6 +45,12 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.9.2
+
+- **A skill na faixa segue a sua build**: a build que você escolhe no Draft (ou que foi importada) não é mais trocada sozinha pela "Vs oponente" quando o oponente aparece, nem volta para a primeira da lista na partida.
+- **Upou fora da ordem?** A faixa e o painel agora olham quantos pontos você tem em cada habilidade e pedem o que falta da build. Antes contavam só o total de pontos.
+- **Ordem de skill da "Mais popular" e dos estilos**: vem de quem joga com aqueles itens. Quando a amostra não tem ordem, o app não inventa mais uma.
+
 ## Novidades da 1.9.1
 
 - Correção: no Draft travado, o card Bot lane 2v2 não fica mais com os textos um em cima do outro enquanto o seu suporte ou o suporte deles não trava. As listas de suportes agora descem para baixo quando a coluna é estreita.

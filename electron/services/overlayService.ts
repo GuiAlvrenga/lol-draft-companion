@@ -1,3 +1,4 @@
+import { skillProgress } from '../../shared/skills'
 import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
 import { modeFromMap } from '../../shared/types'
 import { adaptBuild } from './adaptBuild'
@@ -209,7 +210,9 @@ export class OverlayService {
       base && myChamp && sr && this.opts.adaptBuild?.() !== false
         ? adaptBuild({ build: base, me: myChamp, enemies: enemyChamps, owned, reverted: this.revertedSwaps, sd })
         : { build: base, swaps: [] }
-    const build = adapted.build
+    // Build sem ordem de skill (amostra pequena): usa a de outra build do mesmo campeão.
+    const skillOrder = adapted.build?.skillOrder.length ? null : (builds?.players.find((p) => p.build?.skillOrder.length)?.build ?? null)
+    const build = adapted.build && skillOrder ? { ...adapted.build, skillOrder: skillOrder.skillOrder, skillPriority: skillOrder.skillPriority } : adapted.build
     const currentGold = Math.floor(data.activePlayer?.currentGold ?? 0)
     const nextId = build?.coreItems.find((id) => !owned.includes(id)) ?? null
     const nextItem = nextId ? { id: nextId, missing: Math.max(0, missingPrice(nextId, owned, sd) - currentGold) } : null
@@ -232,8 +235,8 @@ export class OverlayService {
     const abilityLevels: Record<string, number> = {}
     for (const k of ['Q', 'W', 'E', 'R']) abilityLevels[k] = abilities[k]?.abilityLevel ?? 0
     const level = data.activePlayer?.level ?? me.level
-    const spent = Object.values(abilityLevels).reduce((a, b) => a + b, 0)
-    const nextSkill = build?.skillOrder[spent] ?? null
+    const nextIdx = build ? skillProgress(build.skillOrder, abilityLevels, level).next : null
+    const nextSkill = build && nextIdx !== null ? build.skillOrder[nextIdx] : null
 
     const threats = buildThreats(data, champs, sd, locked?.championKey ?? null)
     const situational = recommendSituational(threats, myChamp, build?.situational ?? [], owned, sd).filter((s) => !build?.coreItems.includes(s.itemId))

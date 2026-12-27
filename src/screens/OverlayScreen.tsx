@@ -35,6 +35,7 @@ import { DragonIcon, LolIcon, type LolIconId } from '../components/lolIcons'
 import { championIcon } from '../lib/dd'
 import { clock, dec, laneLabel, verdictLabel } from '../lib/format'
 import { counterTips } from '../../shared/counterTips'
+import { skillProgress } from '../../shared/skills'
 import { formatMinute } from '../../shared/stackTargets'
 import type { OverlayChampGuide } from '../../shared/types'
 
@@ -659,12 +660,13 @@ function Swaps({ swaps, sd }: { swaps: BuildSwap[]; sd: StaticData | null }) {
 function SkillLine({ state }: { state: OverlayState }) {
   const build = state.build!
   const spent = Object.values(state.abilityLevels).reduce((a, b) => a + b, 0)
+  const progress = skillProgress(build.skillOrder, state.abilityLevels, state.level)
   return (
     <div className="flex gap-[3px]">
       {build.skillOrder.map((skill, i) => {
         const lvl = i + 1
-        const isNext = i === spent && lvl <= state.level
-        const done = i < spent
+        const isNext = i === progress.next && spent < state.level
+        const done = progress.done[i]
         return (
           <div
             key={lvl}
