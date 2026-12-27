@@ -741,6 +741,19 @@ export interface ItemStats {
   ad?: number
   ap?: number
   as?: number
+  /** Chance de crítico (%). */
+  crit?: number
+  lethality?: number
+  haste?: number
+  hp?: number
+  mana?: number
+  armor?: number
+  mr?: number
+  /** Roubo de vida (%). */
+  lifesteal?: number
+  /** Penetração (%). */
+  armorPen?: number
+  magicPen?: number
 }
 
 export interface ChampBaseStats {
@@ -778,7 +791,7 @@ export interface SituationalPick {
   reason: string
 }
 
-/** Peça da lista de compras. first = compre primeiro; afford = também cabe no ouro; wait = pode esperar. */
+/** Peça da lista de compras. first = a que mais ajuda agora; afford = também cabe no ouro; wait = pode esperar. */
 export interface ShoppingPart {
   id: number
   count: number
@@ -787,6 +800,8 @@ export interface ShoppingPart {
   status: 'first' | 'afford' | 'wait' | 'owned'
   /** Peça menor, que faz parte desta outra peça. */
   forId?: number
+  /** Quanto a peça aumenta o seu dano agora, em % (estimativa). */
+  gain?: number
 }
 
 export interface ShoppingList {
@@ -798,6 +813,8 @@ export interface ShoppingList {
   /** Custo para juntar as peças. */
   combine: number
   parts: ShoppingPart[]
+  /** Falta pouco para uma peça bem mais forte que as que cabem agora. */
+  save?: { id: number; missing: number; gain: number } | null
   /** Lembrete da bota, quando você ainda não tem uma. */
   boots: { id: number; price: number; afford: boolean } | null
 }
