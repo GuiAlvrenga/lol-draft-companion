@@ -28,7 +28,7 @@ export function bonusStats(stats: LiveChampStats, level: number, base: ChampBase
   return { ad: Math.round(ad), ap: Math.round(ap), as: Math.round(as) }
 }
 
-const LINE: Record<EvolutionSkill, { label: string; unit: string; stat: keyof ItemStats }> = {
+const LINE: Record<EvolutionSkill, { label: string; unit: string; stat: 'ad' | 'ap' | 'as' }> = {
   Q: { label: 'AD adicional', unit: '', stat: 'ad' },
   W: { label: 'Poder de Habilidade', unit: '', stat: 'ap' },
   E: { label: 'Vel. de Ataque adicional', unit: '%', stat: 'as' },

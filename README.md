@@ -45,11 +45,17 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
-## Novidades da 1.10.1
+## Novidades da 1.11.1
 
 - **A skill na faixa segue a sua build**: a build que você escolhe no Draft (ou que foi importada) não é mais trocada sozinha pela "Vs oponente" quando o oponente aparece, nem volta para a primeira da lista na partida.
 - **Upou fora da ordem?** A faixa e o painel agora olham quantos pontos você tem em cada habilidade e pedem o que falta da build. Antes contavam só o total de pontos.
 - **Ordem de skill da "Mais popular" e dos estilos**: vem de quem joga com aqueles itens. Quando a amostra não tem ordem, o app não inventa mais uma.
+
+## Novidades da 1.11.0
+
+- **Compra de peças no overlay**: a peça em destaque agora é a que mais aumenta o seu dano na hora, e não a mais cara que cabe no ouro. A conta usa os seus atributos na partida (dano, vel. de ataque, crítico), o preço e o jeito do campeão. Cada peça mostra o ganho estimado.
+- Se só couber peça fraca (ex.: Capa da Agilidade de primeira), o app olha uma peça do item seguinte da build ou mostra quanto falta para a peça forte.
+- A build "Mais popular" segue a ordem em que os Monos costumam comprar os itens.
 
 ## Novidades da 1.10.0
 

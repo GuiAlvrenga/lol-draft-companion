@@ -1,12 +1,15 @@
 import { skillProgress } from '../../shared/skills'
-import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OverlayState, StaticData } from '../../shared/types'
+import type { ChampionSummary, DraftSlot, DraftState, Lane, MatchRecord, OtpBuild, OverlayState, StaticData } from '../../shared/types'
 import { modeFromMap } from '../../shared/types'
 import { adaptBuild } from './adaptBuild'
-import { champGuide } from './champGuide'
+import { bonusStats, champGuide } from './champGuide'
+import { traitsFor } from './championTraits'
+import { apheliosWeapon, KAISA_DEFAULT_REQ } from '../../shared/championGuides'
 import type { BuildService } from './buildService'
 import { classifyMatchup } from './draftEngine'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
-import { buildShopping, missingPrice } from './shopping'
+import { fightStyle } from './buyValue'
+import { buildShopping, missingPrice, type Buyer } from './shopping'
 import {
   buildThreats,
   buyAlert,
@@ -216,6 +219,7 @@ export class OverlayService {
     const currentGold = Math.floor(data.activePlayer?.currentGold ?? 0)
     const nextId = build?.coreItems.find((id) => !owned.includes(id)) ?? null
     const nextItem = nextId ? { id: nextId, missing: Math.max(0, missingPrice(nextId, owned, sd) - currentGold) } : null
+    const buyer = loading || !myChamp ? null : this.buyer(data, me, myChamp, build, sd, build?.coreItems.filter((id) => !owned.includes(id))[1] ?? null)
     const shopping = build
       ? buildShopping({
           gameTime: data.gameData?.gameTime ?? 0,
@@ -228,6 +232,7 @@ export class OverlayService {
           boots: build.boots,
           inventory: me.items.map((i) => ({ id: i.itemID, count: i.count ?? 1 })),
           sd,
+          buyer,
         })
       : null
 
@@ -325,7 +330,7 @@ export class OverlayService {
       lane: { me: laneSide(me, champs, sd), enemy: opponent ? laneSide(opponent, champs, sd) : null },
       cs: gameTime >= 60 ? { perMin: Math.round((me.scores.creepScore / (gameTime / 60)) * 10) / 10, target: this.opts.csTarget?.() ?? 7 } : null,
       // Enquanto faltam os itens iniciais, o aviso não manda gastar o ouro em outra peça.
-      buyAlert: shopping?.kind === 'start' ? null : buyAlert(nextId, currentGold, owned, sd),
+      buyAlert: shopping?.kind === 'start' ? null : buyAlert(nextId, currentGold, owned, sd, buyer),
       teamGold: mode === 'ARENA' ? null : teamGold(data, me, sd),
       resists: enemyResists(data, me, champs, sd),
       objectives: sr ? objectives(data, me) : null,
@@ -363,6 +368,31 @@ export class OverlayService {
   private async kaisaReq(): Promise<Partial<Record<'Q' | 'W' | 'E', number | null>>> {
     if (!this.kaisaReqCache && this.opts.kaisaReq) this.kaisaReqCache = await this.opts.kaisaReq().catch(() => ({}))
     return this.kaisaReqCache ?? {}
+  }
+
+  /** Você agora, para escolher as peças pelo que mais ajuda. Sem os atributos do jogo, null (vale o preço). */
+  private buyer(data: LiveGameData, me: LivePlayer, champ: ChampionSummary, build: OtpBuild | null, sd: StaticData, laterId: number | null): Buyer | null {
+    const st = data.activePlayer?.championStats
+    const base = sd.champStats?.[champ.key]
+    if (!build || !base || !st?.attackDamage || !st.attackSpeed) return null
+    const level = data.activePlayer?.level ?? me.level
+    const bonus = bonusStats(st, level, base)
+    const sum = (k: 'ad' | 'ap') => build.coreItems.reduce((a, id) => a + (sd.items[String(id)]?.stats?.[k] ?? 0), 0)
+    const traits = traitsFor(champ)
+    return {
+      laterId,
+      stats: { level, ad: st.attackDamage, bonusAd: bonus.ad, as: st.attackSpeed, baseAs: base.as, crit: st.critChance ?? 0, ap: bonus.ap, haste: st.abilityHaste ?? 0, hp: st.maxHealth ?? 1000 },
+      style: fightStyle({
+        championId: champ.id,
+        marksman: champ.tags.includes('Marksman'),
+        damage: traits.dmg,
+        front: traits.front,
+        apBuild: sum('ap') > sum('ad'),
+        aphelios: champ.id === 'Aphelios' ? apheliosWeapon(data.activePlayer?.abilities?.Q) : null,
+        kaisaNeedsAd: champ.id === 'Kaisa' && bonus.ad < KAISA_DEFAULT_REQ.Q,
+      }),
+      freeSlots: Math.max(0, 6 - me.items.filter((i) => !sd.items[String(i.itemID)]?.tags.includes('Trinket')).length),
+    }
   }
 
   private async matchupWr(me: ChampionSummary, enemyKey: string, lane: Lane): Promise<number | null> {

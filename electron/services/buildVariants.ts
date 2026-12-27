@@ -39,6 +39,12 @@ export function popularBuild(players: OtpPlayer[]): OtpPlayer | null {
   const boots = mode(builds.filter((x) => x.b.boots).map((x) => ({ value: x.b.boots!, weight: x.weight })), String)
   const coreLen = Math.round(builds.reduce((a, x) => a + x.b.coreItems.length, 0) / builds.length) || 3
   const core = rankItems(builds.map((x) => ({ items: x.b.coreItems, weight: x.weight })), new Set(boots ? [boots] : []), coreLen)
+  // Na ordem em que os players costumam comprar, não na de quantos usam: o overlay segue esta lista.
+  const position = (id: number) => {
+    const at = builds.flatMap((x) => (x.b.coreItems.includes(id) ? [{ i: x.b.coreItems.indexOf(id), w: x.weight }] : []))
+    return at.reduce((a, x) => a + x.i * x.w, 0) / (at.reduce((a, x) => a + x.w, 0) || 1)
+  }
+  core.sort((a, b) => position(a) - position(b))
   const situational = rankItems(
     builds.map((x) => ({ items: [...x.b.coreItems, ...x.b.situational], weight: x.weight })),
     new Set([...core, ...(boots ? [boots] : [])]),

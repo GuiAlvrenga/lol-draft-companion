@@ -1,6 +1,6 @@
 import type { ChampionSummary, DuoSide, Lane, LaneSide, ObjectiveCount, OverlayState, SituationalPick, StaticData, ThreatInfo, ThreatProfile } from '../../shared/types'
 import { traitsFor } from './championTraits'
-import { itemShopping } from './shopping'
+import { itemShopping, type Buyer } from './shopping'
 
 /**
  * Radar de Ameaças e situacionais ao vivo, a partir da Live Client Data API.
@@ -33,7 +33,7 @@ export interface LiveGameData {
     level?: number
     currentGold?: number
     abilities?: Record<string, { abilityLevel?: number; id?: string; displayName?: string; rawDisplayName?: string }>
-    championStats?: { attackDamage?: number; abilityPower?: number; attackSpeed?: number }
+    championStats?: { attackDamage?: number; abilityPower?: number; attackSpeed?: number; critChance?: number; abilityHaste?: number; maxHealth?: number }
   }
   allPlayers?: LivePlayer[]
   events?: { Events?: LiveEvent[] }
@@ -484,10 +484,10 @@ export function upcomingObjectives(data: LiveGameData, me: LivePlayer): NonNulla
 }
 
 /** Próxima compra possível: o item inteiro ou o componente mais caro que cabe no ouro. */
-export function buyAlert(nextId: number | null, gold: number, owned: number[], sd: StaticData): OverlayState['buyAlert'] {
+export function buyAlert(nextId: number | null, gold: number, owned: number[], sd: StaticData, buyer?: Buyer | null): OverlayState['buyAlert'] {
   if (!nextId) return null
   // Mesma conta da lista de compras, para a faixa e o painel nunca discordarem.
-  const list = itemShopping(nextId, owned, gold, sd)
+  const list = itemShopping(nextId, owned, gold, sd, buyer)
   if (!list) return null
   if (list.canFinish) return { itemId: nextId, full: true }
   const part = list.parts.find((p) => p.status === 'first')
