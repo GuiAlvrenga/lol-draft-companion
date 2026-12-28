@@ -1,3 +1,4 @@
+import { maxRank } from '../../../shared/skills'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Lane, OtpBuild, OtpPlayer, RunePage } from '../../../shared/types'
@@ -250,7 +251,9 @@ function toBuild(main: BuildDetail): OtpBuild {
 
   const master = top(main.skill_master_seq)?.skill ?? []
   const priority = master.map((s) => SKILLS[s]).filter(Boolean)
-  const early = (top(main.skill_build)?.skill ?? []).map((s) => SKILLS[s]).filter(Boolean)
+  const orders = [...(main.skill_build ?? [])].sort((a, b) => b.games - a.games).map((o) => o.skill.map((s) => SKILLS[s]).filter(Boolean))
+  // As duas listas são contadas à parte: usa a ordem mais jogada que maximiza na mesma prioridade.
+  const early = orders.find((o) => followsPriority(o, priority)) ?? (orders[0] ?? []).slice(0, 3)
 
   return {
     games: main.games,
@@ -293,20 +296,26 @@ function toRunePage(r: { rune_main: number[]; rune_sub: number[]; rune_stat: num
   }
 }
 
-/** Completa a ordem de skills até o nível 18 usando a prioridade de maximização. */
+function followsPriority(order: string[], priority: string[]): boolean {
+  const count = (s: string) => order.filter((x) => x === s).length
+  // Só a primeira é cobrada: a amostra para no nível 11, e quem maximiza a segunda depois pode ter pontos cedo na terceira.
+  return priority.slice(1).every((s) => count(priority[0]) >= count(s))
+}
+
+/** Completa a ordem de skills até o nível 18 usando a prioridade de maximização. Sem dados, fica vazia (nada de ordem inventada). */
 export function completeSkillOrder(early: string[], priority: string[]): string[] {
+  if (!early.length && !priority.length) return []
   const order = early.slice(0, 18)
   const count = (s: string) => order.filter((x) => x === s).length
-  const maxFor = (s: string) => (s === 'R' ? 3 : 5)
-  const ultLevels = [6, 11, 16]
-  const basics = priority.length ? priority : ['Q', 'W', 'E']
+  const basics = [...new Set([...priority, 'Q', 'W', 'E'])]
   while (order.length < 18) {
     const level = order.length + 1
-    if (ultLevels.includes(level) && count('R') < 3) {
+    if (count('R') < maxRank('R', level)) {
       order.push('R')
       continue
     }
-    const next = basics.find((s) => count(s) < maxFor(s)) ?? ['Q', 'W', 'E'].find((s) => count(s) < 5)
+    // Nos 3 primeiros níveis, um ponto em cada.
+    const next = (level <= 3 ? basics.find((s) => count(s) === 0) : undefined) ?? basics.find((s) => count(s) < maxRank(s, level))
     if (!next) break
     order.push(next)
   }

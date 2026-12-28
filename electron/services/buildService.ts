@@ -25,6 +25,13 @@ const MAP_OF_MODE: Record<GameMode, number> = { SR: 11, ARAM: 12, ARENA: 30 }
 export class BuildService {
   private current: ChampionBuilds | null = null
   private selected = 0
+  /**
+   * A build que você escolheu (ou que já foi importada para o jogo) neste campeão.
+   * Enquanto ela existir, nada troca a seleção sozinho: nem a build "Vs oponente"
+   * que chega depois, nem recarregar as builds na partida.
+   */
+  private pinned: { championKey: string; player: OtpPlayer } | null = null
+  private inDraft = false
   private wanted: string | null = null
   private autoImported = new Set<string>()
   private inflight: { id: string; promise: Promise<ChampionBuilds> } | null = null
@@ -135,7 +142,7 @@ export class BuildService {
   /**
    * A favorita (ou a build vs oponente) mudou: monta a lista de novo, mantendo a
    * build selecionada. Com `preferVs`, a build "Vs oponente" que acabou de chegar
-   * vira a selecionada se você ainda estava na primeira opção.
+   * vira a selecionada se você ainda não escolheu nem importou nenhuma.
    */
   reassemble(preferVs = false): void {
     if (!this.current || this.current.loading) return
@@ -143,13 +150,30 @@ export class BuildService {
     const prevId = this.selectedPlayer()?.id
     const players = this.assemble(this.current.championKey)
     this.current = { ...this.current, players, styles: this.styles }
+    const pin = this.pinnedIndex(this.current.championKey, players)
     const idx = players.findIndex((p) => p.id === prevId)
     const vsIdx = players.findIndex((p) => p.id === 'vs')
-    this.selected = preferVs && vsIdx >= 0 && prevIdx === 0 && prevId !== 'favorite' ? vsIdx : idx >= 0 ? idx : 0
+    this.selected = pin >= 0 ? pin : preferVs && vsIdx >= 0 && prevIdx === 0 && prevId !== 'favorite' ? vsIdx : idx >= 0 ? idx : 0
     this.onBuilds(this.current)
   }
 
+  private pinnedIndex(championKey: string, players: OtpPlayer[]): number {
+    return this.pinned?.championKey === championKey ? players.findIndex((p) => p.id === this.pinned!.player.id) : -1
+  }
+
+  private pin(championKey: string, player: OtpPlayer | null): void {
+    if (player) this.pinned = { championKey, player }
+  }
+
   private assemble(championKey: string): OtpPlayer[] {
+    const list = this.assembleList(championKey)
+    const pin = this.pinned?.championKey === championKey ? this.pinned.player : null
+    // A rota mudou na partida e o player escolhido não está na lista nova: a build dele continua valendo.
+    if (pin && this.mode === 'SR' && !['Favorita', 'Vs oponente', 'Estilo'].includes(pin.kind) && !list.some((p) => p.id === pin.id)) list.push(pin)
+    return list
+  }
+
+  private assembleList(championKey: string): OtpPlayer[] {
     this.styles = []
     const champs = this.getChampions()
     const fav = this.getFavorite(championKey)
@@ -190,6 +214,7 @@ export class BuildService {
     const n = this.current?.players.length ?? 0
     if (n === 0) return
     this.selected = ((index % n) + n) % n
+    this.pin(this.current!.championKey, this.selectedPlayer())
     this.onBuilds(this.current)
   }
 
@@ -214,9 +239,13 @@ export class BuildService {
     if (!state) {
       this.wanted = null
       this.selecting = false
+      this.inDraft = false
       this.autoImported.clear()
       return
     }
+    // Seleção nova: a escolha da partida anterior não vale mais.
+    if (!this.inDraft) this.pinned = null
+    this.inDraft = true
     this.selecting = !state.demo
     this.setEnemies((state.enemies ?? []).map((e) => e.championKey ?? '').filter(Boolean))
     if (state.mode) this.setMode(state.mode)
@@ -275,7 +304,9 @@ export class BuildService {
         // Estilo lembrado para este campeão: já começa nele.
         const style = this.getStyle(championKey)
         const styleIdx = style ? list.findIndex((p) => p.id === `style-${style}`) : -1
-        if (styleIdx >= 0) this.selected = styleIdx
+        const pin = this.pinnedIndex(championKey, list)
+        if (pin >= 0) this.selected = pin
+        else if (styleIdx >= 0) this.selected = styleIdx
         this.current = result
         this.onBuilds(result)
         void this.loadMatchup()
@@ -306,6 +337,7 @@ export class BuildService {
     const player = this.selectedPlayer()
     if (!builds || !player?.build) return { ok: false, applied: [], message: 'Nenhuma build carregada.' }
     if (!this.lcu.connected) return { ok: false, applied: [], message: 'O cliente do LoL não está conectado.' }
+    this.pin(builds.championKey, player)
     return this.apply(builds.championKey, player, options.itemSet ?? true)
   }
 
@@ -360,6 +392,8 @@ export class BuildService {
     const builds = await this.load(championKey, lane)
     const player = builds.players[this.selected] ?? builds.players[0]
     if (!player?.build) return
+    // O overlay segue a build que foi para o jogo.
+    this.pin(championKey, player)
     await this.autoApply(championKey, player)
   }
 

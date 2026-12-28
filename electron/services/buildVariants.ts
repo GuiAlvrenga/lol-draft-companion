@@ -50,8 +50,16 @@ export function popularBuild(players: OtpPlayer[]): OtpPlayer | null {
     new Set([...core, ...(boots ? [boots] : [])]),
     8,
   )
-  const priority = mode(builds.filter((x) => x.b.skillPriority.length).map((x) => ({ value: x.b.skillPriority, weight: x.weight })), (s) => s.join(''))
-  const order = builds.find((x) => priority && x.b.skillPriority.join('') === priority.join(''))?.b.skillOrder ?? builds[0].b.skillOrder
+  // A ordem de skill vem de quem joga com esses itens: em campeão com duas builds, a mais comum no geral pode ser a da outra.
+  const shared = (b: OtpBuild) => b.coreItems.filter((id) => core.includes(id)).length
+  const withSkills = builds.filter((x) => x.b.skillPriority.length && x.b.skillOrder.length)
+  const alike = withSkills.filter((x) => shared(x.b) > 0)
+  const skills = (alike.length ? alike : withSkills).map((x) => ({ b: x.b, weight: x.weight * Math.max(1, shared(x.b)) }))
+  const priority = mode(skills.map((x) => ({ value: x.b.skillPriority, weight: x.weight })), (s) => s.join(''))
+  const orders = skills.filter((x) => x.b.skillPriority.join('') === priority?.join('')).map((x) => ({ value: x.b.skillOrder, weight: x.weight }))
+  // Primeiro o começo mais comum (níveis 1 a 3), depois a ordem inteira: sequências de 18 níveis quase nunca se repetem.
+  const start3 = mode(orders, (s) => s.slice(0, 3).join(''))?.slice(0, 3).join('')
+  const order = mode(orders.filter((o) => o.value.slice(0, 3).join('') === start3), (s) => s.join(''))
 
   const games = withBuild.reduce((a, p) => a + p.games, 0)
   const wins = withBuild.reduce((a, p) => a + (p.games * p.winRate) / 100, 0)
@@ -65,7 +73,7 @@ export function popularBuild(players: OtpPlayer[]): OtpPlayer | null {
     coreItems: core,
     situational,
     skillPriority: priority ?? [],
-    skillOrder: order,
+    skillOrder: order ?? [],
   }
   return {
     id: 'popular',
