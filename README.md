@@ -45,11 +45,17 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
-## Novidades da 1.11.1
+## Novidades da 1.12.1
 
 - **A skill na faixa segue a sua build**: a build que você escolhe no Draft (ou que foi importada) não é mais trocada sozinha pela "Vs oponente" quando o oponente aparece, nem volta para a primeira da lista na partida.
 - **Upou fora da ordem?** A faixa e o painel agora olham quantos pontos você tem em cada habilidade e pedem o que falta da build. Antes contavam só o total de pontos.
 - **Ordem de skill da "Mais popular" e dos estilos**: vem de quem joga com aqueles itens. Quando a amostra não tem ordem, o app não inventa mais uma.
+
+## Novidades da 1.12.0
+
+- **Aba Campeões**: todos os campeões do jogo, com busca, filtro por rota e ordem por nome, win rate ou mais jogados. Clicar abre a página do campeão nas matchups, mesmo que ele não esteja na sua pool.
+- **Matchups boas e ruins**: sempre as 5 melhores e as 5 piores da rota, também para campeão muito forte ou pouco jogado.
+- **Contra todos os ADCs**: a página de um ADC lista a matchup contra cada um dos outros ADCs, com win rate, jogos, alcance e dica. Magos e outros que aparecem no bot ficam em um botão à parte.
 
 ## Novidades da 1.11.0
 

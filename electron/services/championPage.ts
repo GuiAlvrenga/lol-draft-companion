@@ -1,5 +1,5 @@
 import { stackDef, stackTargets, targetAt } from '../../shared/stackTargets'
-import type { ChampionPage, Lane, MatchRecord, PageInsight, PageMatchupRow, StaticData } from '../../shared/types'
+import type { ChampionPage, Lane, MatchRecord, PageAdcRow, PageInsight, PageMatchupRow, StaticData } from '../../shared/types'
 import { normalizeWr, type CounterEntry, type CounterTable, type LolaOverview, type TeamTable } from './providers/matchupStats'
 
 /**
@@ -14,6 +14,10 @@ export interface PageInput {
   lane: Lane | null
   /** Rotas da pool (aparecem como abas). */
   poolLanes: Lane[]
+  /** Rotas em que o campeão é jogado no elo (também viram abas). */
+  eloLanes?: Lane[]
+  /** Rota de baixo: quem conta como ADC. Todos entram na lista, mesmo com poucos jogos. */
+  adcKeys?: Set<string>
   /** Todas as suas partidas (registradas + lidas do cliente). */
   matches: MatchRecord[]
   overview: LolaOverview | null
@@ -37,6 +41,12 @@ const BUCKET_MID: Record<string, number> = { '1': 13, '2': 17.5, '3': 22.5, '4':
 
 /** Abaixo disso a página avisa "poucos jogos" em vez de tirar conclusão. */
 export const PAGE_MIN_GAMES = 5
+/** Matchups boas e ruins mostradas na página. */
+const MATCHUPS_EACH = 5
+/** Com menos jogos que isto o win rate é só sorte: não entra entre as piores nem as melhores. */
+const MIN_EXTREME_GAMES = 50
+/** Abaixo disso a linha do ADC avisa que são poucos jogos no elo. */
+const FEW_ELO_GAMES = 150
 
 const round1 = (n: number) => Math.round(n * 10) / 10
 
@@ -98,14 +108,27 @@ function personalVs(list: MatchRecord[], pick: (m: MatchRecord) => string | null
   return { myGames: g.length, myWins: g.filter((m) => m.win).length }
 }
 
-function rows(table: Record<string, CounterEntry> | undefined, avgWr: number, list: MatchRecord[], pick: (m: MatchRecord) => string | null | undefined): PageMatchupRow[] {
+function rows(table: Record<string, CounterEntry> | undefined, avgWr: number, list: MatchRecord[], pick: (m: MatchRecord) => string | null | undefined, all = false): PageMatchupRow[] {
   if (!table) return []
   const entries = Object.entries(table)
   const total = entries.reduce((a, [, e]) => a + e.n, 0)
-  const min = Math.max(150, total * 0.004)
+  const min = all ? 1 : Math.max(150, total * 0.004)
   return entries
     .filter(([, e]) => e.n >= min)
     .map(([key, e]) => ({ championKey: key, wr: round1(normalizeWr(e.vsWr, avgWr)), n: e.n, ...personalVs(list, pick, key) }))
+}
+
+/**
+ * As 5 piores e as 5 melhores matchups. Campeão muito forte (ou muito fraco) também
+ * mostra 5 de cada, e campeão pouco jogado usa os oponentes mais comuns dele.
+ */
+export function extremes(solid: PageMatchupRow[], everyone: PageMatchupRow[]): { worst: PageMatchupRow[]; best: PageMatchupRow[] } {
+  const want = MATCHUPS_EACH * 2
+  const list = solid.length >= want ? solid : everyone.filter((r) => r.n >= MIN_EXTREME_GAMES).sort((a, b) => b.n - a.n).slice(0, Math.max(want, solid.length))
+  const sorted = [...list].sort((a, b) => a.wr! - b.wr!)
+  const bad = Math.min(MATCHUPS_EACH, Math.ceil(sorted.length / 2))
+  const good = Math.min(MATCHUPS_EACH, sorted.length - bad)
+  return { worst: sorted.slice(0, bad), best: good ? sorted.slice(-good).reverse() : [] }
 }
 
 function durationRows(list: MatchRecord[], ov: LolaOverview | null): ChampionPage['durations'] {
@@ -183,16 +206,16 @@ export function coreShopping(core: number[], sd: StaticData | null): ChampionPag
   return out.sort((a, b) => b.gold - a.gold).slice(0, 6)
 }
 
-function enemyTip(name: string, wr: number | null, rangeDiff: number | null): string {
+function enemyTip(wr: number | null, fewGames: boolean, rangeDiff: number | null): string {
   const parts: string[] = []
-  if (wr !== null) {
-    if (wr >= 52) parts.push(`você ganha (${num(wr)}%): force trocas cedo`)
-    else if (wr <= 48) parts.push(`matchup difícil (${num(wr)}%): jogue seguro e farme`)
-    else parts.push(`equilibrado (${num(wr)}%): quem farmar melhor ganha`)
-  }
-  if (rangeDiff !== null && rangeDiff > 0) parts.push(`tem ${rangeDiff} a mais de alcance, não fique parado no alcance dele`)
-  else if (rangeDiff !== null && rangeDiff < 0) parts.push(`você tem ${-rangeDiff} a mais de alcance, cutuque de longe`)
-  return parts.length ? `vs ${name}: ${parts.join('; ')}.` : `vs ${name}: poucos dados.`
+  if (wr === null) parts.push('Sem jogos suficientes no elo')
+  else if (fewGames) parts.push('Poucos jogos no elo, o número ainda varia')
+  else if (wr >= 52) parts.push('Você ganha: force trocas cedo')
+  else if (wr <= 48) parts.push('Matchup difícil: jogue seguro e farme')
+  else parts.push('Equilibrado: quem farmar melhor ganha')
+  if (rangeDiff !== null && rangeDiff > 0) parts.push(`Tem ${rangeDiff} a mais de alcance, não fique parado no alcance dele`)
+  else if (rangeDiff !== null && rangeDiff < 0) parts.push(`Você tem ${-rangeDiff} a mais de alcance, cutuque de longe`)
+  return `${parts.join('. ')}.`
 }
 
 function insights(p: {
@@ -315,8 +338,8 @@ export function buildChampionPage(i: PageInput): ChampionPage {
 
   const avgWr = i.counters?.avgWr ?? i.overview?.avgWr ?? 50
   const vsRows = rows(i.counters?.vs, avgWr, list, (m) => m.enemyKey)
-  const counters = [...vsRows].filter((r) => r.wr! < 50).sort((a, b) => a.wr! - b.wr!).slice(0, 5)
-  const strongAgainst = [...vsRows].filter((r) => r.wr! > 50).sort((a, b) => b.wr! - a.wr!).slice(0, 5)
+  const everyVs = rows(i.counters?.vs, avgWr, list, (m) => m.enemyKey, true)
+  const { worst: counters, best: strongAgainst } = extremes(vsRows, everyVs)
 
   const synLane: Lane | null = !i.lane ? null : i.lane === 'BOTTOM' ? 'UTILITY' : i.lane === 'UTILITY' ? 'BOTTOM' : i.lane === 'JUNGLE' ? 'MIDDLE' : 'JUNGLE'
   const synRows = synLane ? rows(i.team?.byLane[synLane], avgWr, list, (m) => m.allyKey) : []
@@ -352,15 +375,21 @@ export function buildChampionPage(i: PageInput): ChampionPage {
   }
 
   const myRange = i.sd?.champStats?.[i.championKey]?.range ?? null
-  let enemyAdcs: ChampionPage['enemyAdcs'] = []
-  if (i.lane === 'BOTTOM') {
-    enemyAdcs = [...vsRows]
+  let enemyAdcs: PageAdcRow[] = []
+  if (i.lane === 'BOTTOM' && i.counters) {
+    const adcs = i.adcKeys ?? new Set<string>()
+    const solid = new Set(vsRows.map((r) => r.championKey))
+    const found = new Set(everyVs.map((r) => r.championKey))
+    // ADC que nem aparece na resposta do elo entra sem número, para a lista ficar completa.
+    const missing = [...adcs].filter((k) => !found.has(k)).map((key): PageMatchupRow => ({ championKey: key, wr: null, n: 0, ...personalVs(list, (m) => m.enemyKey, key) }))
+    enemyAdcs = [...everyVs.filter((r) => adcs.has(r.championKey) || solid.has(r.championKey)), ...missing]
+      .filter((r) => r.championKey !== i.championKey)
       .sort((a, b) => b.n - a.n)
-      .slice(0, 6)
       .map((r) => {
         const range = i.sd?.champStats?.[r.championKey]?.range ?? null
         const rangeDiff = range !== null && myRange !== null ? range - myRange : null
-        return { championKey: r.championKey, wr: r.wr, n: r.n, range, rangeDiff, tip: enemyTip(i.names[r.championKey] ?? 'ele', r.wr, rangeDiff), myGames: r.myGames, myWins: r.myWins }
+        const fewGames = r.n < FEW_ELO_GAMES
+        return { ...r, adc: adcs.has(r.championKey), fewGames, range, rangeDiff, tip: enemyTip(r.wr, fewGames, rangeDiff) }
       })
   }
 
@@ -374,7 +403,7 @@ export function buildChampionPage(i: PageInput): ChampionPage {
       return { at: m.at, minutes, stacks: m.stacks as number, target: targets ? Math.round(targetAt(targets, minutes)) : null }
     })
 
-  const lanes = [...new Set([...i.poolLanes, ...i.matches.filter((m) => m.championKey === i.championKey && m.lane).map((m) => m.lane as Lane)])]
+  const lanes = [...new Set([...i.poolLanes, ...(i.eloLanes ?? []), ...i.matches.filter((m) => m.championKey === i.championKey && m.lane).map((m) => m.lane as Lane)])]
 
   return {
     championKey: i.championKey,
