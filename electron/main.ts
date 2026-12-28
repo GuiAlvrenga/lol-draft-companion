@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BuildStyleId, DraftState, GameflowPhase, Lane, MatchRecord, OverlayState, PoolEntry, Settings, SystemStatus, WeeklyGoal } from '../shared/types'
-import { modeFromMap, type RankSnapshot } from '../shared/types'
+import { LANES, modeFromMap, type RankSnapshot } from '../shared/types'
 import { mergeMatches } from '../shared/personal'
 import { lpDelta } from '../shared/rank'
 import { APP_ICON_PNG, TRAY_ICON_PNG } from './icons'
@@ -20,6 +20,7 @@ import { PatchChanges } from './services/patchChanges'
 import { ReplayApi, ReplayService } from './services/replay'
 import { loadingGameData, OverlayService } from './services/overlayService'
 import { lolalyticsSlug, MatchupStats } from './services/providers/matchupStats'
+import { adcKeys, championIndex } from './services/championIndex'
 import { buildChampionPage, mainLane } from './services/championPage'
 import { OtpBuilds } from './services/providers/otpBuilds'
 import { runningVersion, Updater } from './services/updater'
@@ -207,6 +208,11 @@ async function snapshotRank(): Promise<void> {
 }
 
 /** Página do campeão no Hub: junta o seu histórico com os dados do elo. */
+async function championLanes() {
+  const lists = await Promise.all(LANES.map((l) => matchupStats.laneList(l.id).catch(() => null)))
+  return Object.fromEntries(LANES.map((l, i) => [l.id, lists[i]])) as Record<Lane, (typeof lists)[number]>
+}
+
 async function championPage(key: string, wanted: Lane | null) {
   const champs = await dataDragon.getChampions()
   const champ = champs.find((c) => c.key === key)
@@ -214,7 +220,9 @@ async function championPage(key: string, wanted: Lane | null) {
   const data = store.get()
   const matches = mergeMatches(data.history, data.imported)
   const entry = data.pool.find((e) => e.championKey === key)
-  const lane: Lane | null = wanted ?? entry?.lanes[0] ?? mainLane(matches, key)
+  const lists = await championLanes()
+  const eloLanes = championIndex(lists)[key]?.lanes.map((l) => l.lane) ?? []
+  const lane: Lane | null = wanted ?? entry?.lanes[0] ?? mainLane(matches, key) ?? eloLanes[0] ?? null
   const slug = lolalyticsSlug(champ.id)
   const [overview, counters, team, sd] = await Promise.all([
     lane ? matchupStats.overview(slug, lane).catch(() => null) : null,
@@ -227,6 +235,8 @@ async function championPage(key: string, wanted: Lane | null) {
     championId: champ.id,
     lane,
     poolLanes: entry?.lanes ?? [],
+    eloLanes,
+    adcKeys: lane === 'BOTTOM' ? adcKeys(lists.BOTTOM, champs) : undefined,
     matches,
     overview,
     counters,
@@ -460,6 +470,7 @@ function registerIpc(): void {
   ipcMain.handle('store:setChampionNote', (_e, key: string, text: string) => store.setChampionNote(String(key), String(text ?? '')))
   ipcMain.handle('store:setMatchStacks', (_e, at: number, stacks: number | null) => store.setMatchStacks(Number(at), stacks === null ? null : Number(stacks)))
   ipcMain.handle('champ:importFavorite', (_e, key: string) => builds.importFavorite(String(key)))
+  ipcMain.handle('champ:getIndex', async () => championIndex(await championLanes()))
   ipcMain.handle('champ:getPage', (_e, key: string, lane: Lane | null) => championPage(String(key), lane ?? null))
   ipcMain.handle('system:getStatus', () => systemStatus)
   ipcMain.handle('system:enableAdmin', async () => {

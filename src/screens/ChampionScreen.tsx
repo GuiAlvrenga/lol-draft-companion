@@ -2,7 +2,7 @@ import { ArrowLeft, Download, Loader2, Star, TrendingDown, TrendingUp } from 'lu
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { APHELIOS_START, APHELIOS_WEAPONS, championGuide, KAISA_DEFAULT_REQ, kaisaOrder } from '../../shared/championGuides'
 import { formatMinute, minuteFor, STACK_MINUTES, stackDef, stackTargets } from '../../shared/stackTargets'
-import type { ChampionPage, PageMatchupRow, StaticData } from '../../shared/types'
+import type { ChampionPage, PageAdcRow, PageMatchupRow, StaticData } from '../../shared/types'
 import { ItemIcon } from '../components/build'
 import { LaneIcon } from '../components/LaneIcon'
 import { ChampionIcon } from '../components/ui'
@@ -19,7 +19,7 @@ export function ChampionScreen() {
   const { champPage, championsByKey, closeChampion, openChampion, data, staticData } = useApp()
   const [page, setPage] = useState<ChampionPage | null>(null)
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<Tab>('overview')
+  const [tab, setTab] = useState<Tab>(champPage?.from === 'champions' ? 'matchups' : 'overview')
   const key = champPage?.key ?? ''
   const champ = championsByKey[key]
   const entry = data?.pool.find((e) => e.championKey === key)
@@ -103,7 +103,7 @@ export function ChampionScreen() {
           <div className="py-16 text-[13px] text-muted">Não deu para montar a página agora. Confira se os dados do patch já baixaram.</div>
         ) : (
           <>
-            {page.fewGames && tab !== 'notes' && tab !== 'guide' && (
+            {page.fewGames && (tab === 'overview' || tab === 'builds') && (
               <div className="mb-4 rounded-lg border border-border bg-surface px-4 py-2.5 text-[12.5px] text-muted">
                 Poucos jogos seus com {champ?.name ?? 'esse campeão'}
                 {page.lane ? ` de ${laneLong[page.lane]}` : ''} ({page.mine.games}). Os dados do elo já aparecem; os seus pontos fortes e erros entram a partir de 5 partidas.
@@ -322,44 +322,102 @@ function BanCard({ page }: { page: ChampionPage }) {
 }
 
 function Matchups({ page }: { page: ChampionPage }) {
-  const champs = useApp((s) => s.championsByKey)
   const header = <span>você · WR no elo · jogos</span>
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Card title="Seus counters" right={header}>
+      <Card title={`Matchups ruins${page.counters.length ? ` (${page.counters.length} piores)` : ''}`} right={header}>
         <MatchupRows rows={page.counters} empty="Sem dados do elo para essa rota agora." />
       </Card>
-      <Card title="Forte contra" right={header}>
+      <Card title={`Matchups boas${page.strongAgainst.length ? ` (${page.strongAgainst.length} melhores)` : ''}`} right={header}>
         <MatchupRows rows={page.strongAgainst} empty="Sem dados do elo para essa rota agora." />
       </Card>
+      <AdcMatchups page={page} />
       <Card title={page.synergy ? `Sinergia com ${page.synergy.lane === 'UTILITY' ? 'suportes' : page.synergy.lane === 'BOTTOM' ? 'ADCs' : laneLong[page.synergy.lane]}` : 'Sinergias'} right={header}>
         <MatchupRows rows={page.synergy?.rows ?? []} empty="Sem dados de sinergia para essa rota." />
       </Card>
       <BanCard page={page} />
-      {page.enemyAdcs.length > 0 && (
-        <Card title="Contra os ADCs mais comuns" className="lg:col-span-2" right={page.myRange ? `seu alcance: ${page.myRange}` : undefined}>
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            {page.enemyAdcs.map((e) => (
-              <div key={e.championKey} className="flex gap-2.5 rounded-lg bg-surface-2/50 p-2.5">
-                <ChampionIcon champion={champs[e.championKey]} size={36} />
-                <div className="min-w-0 text-[12.5px] leading-snug">
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-semibold">{champs[e.championKey]?.name}</span>
-                    {e.range !== null && (
-                      <span className={`tabular-nums ${e.rangeDiff! > 0 ? 'text-negative' : e.rangeDiff! < 0 ? 'text-positive' : 'text-muted'}`}>
-                        alcance {e.range}
-                        {e.rangeDiff ? ` (${e.rangeDiff > 0 ? '+' : '−'}${Math.abs(e.rangeDiff)})` : ''}
-                      </span>
-                    )}
-                    {e.myGames > 0 && <span className="tabular-nums text-muted">você {e.myWins}V {e.myGames - e.myWins}D</span>}
-                  </div>
-                  <div className="mt-0.5 text-muted">{e.tip}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
+    </div>
+  )
+}
+
+type AdcSort = 'common' | 'worst' | 'best'
+const ADC_SORTS: { id: AdcSort; label: string }[] = [
+  { id: 'common', label: 'Mais comuns' },
+  { id: 'worst', label: 'Piores' },
+  { id: 'best', label: 'Melhores' },
+]
+
+function sortAdcs(rows: PageAdcRow[], sort: AdcSort): PageAdcRow[] {
+  if (sort === 'common') return rows
+  // Sem número vai para o fim nas duas ordens.
+  return [...rows].sort((a, b) => (a.wr === null || b.wr === null ? Number(a.wr === null) - Number(b.wr === null) : sort === 'worst' ? a.wr - b.wr : b.wr - a.wr))
+}
+
+/** Todas as matchups contra ADC; magos e outros que aparecem no bot ficam atrás de um botão. */
+function AdcMatchups({ page }: { page: ChampionPage }) {
+  const name = useApp((s) => s.championsByKey[page.championKey]?.name ?? '')
+  const [sort, setSort] = useState<AdcSort>('common')
+  const [others, setOthers] = useState(false)
+  const adcs = sortAdcs(page.enemyAdcs.filter((e) => e.adc), sort)
+  const rest = sortAdcs(page.enemyAdcs.filter((e) => !e.adc), sort)
+  if (!page.enemyAdcs.length) return null
+  return (
+    <Card title={`Contra todos os ADCs (${adcs.length})`} className="lg:col-span-2" right={page.myRange ? `alcance ${deName(name)}: ${page.myRange}` : undefined}>
+      <div className="mb-3 flex gap-1.5">
+        {ADC_SORTS.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => setSort(s.id)}
+            aria-pressed={sort === s.id}
+            className={`rounded-lg border px-2.5 py-1 text-[12px] ${sort === s.id ? 'border-gold/60 bg-gold/10 text-gold' : 'border-border text-muted hover:text-text'}`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <AdcGrid rows={adcs} />
+      {rest.length > 0 && (
+        <>
+          <button onClick={() => setOthers(!others)} aria-expanded={others} className="mt-3 text-[12.5px] text-gold hover:brightness-125">
+            {others ? 'Esconder magos e outros no bot' : `Ver também magos e outros no bot (${rest.length})`}
+          </button>
+          {others && (
+            <div className="mt-3">
+              <AdcGrid rows={rest} />
+            </div>
+          )}
+        </>
       )}
+    </Card>
+  )
+}
+
+function AdcGrid({ rows }: { rows: PageAdcRow[] }) {
+  const champs = useApp((s) => s.championsByKey)
+  return (
+    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+      {rows.map((e) => (
+        <div key={e.championKey} className="flex gap-2.5 rounded-lg bg-surface-2/50 p-2.5">
+          <ChampionIcon champion={champs[e.championKey]} size={36} />
+          <div className="min-w-0 flex-1 text-[12.5px] leading-snug">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-semibold">{champs[e.championKey]?.name}</span>
+              {e.range !== null && (
+                <span className={`tabular-nums ${(e.rangeDiff ?? 0) > 0 ? 'text-negative' : (e.rangeDiff ?? 0) < 0 ? 'text-positive' : 'text-muted'}`}>
+                  alcance {e.range}
+                  {e.rangeDiff ? ` (${e.rangeDiff > 0 ? '+' : '−'}${Math.abs(e.rangeDiff)})` : ''}
+                </span>
+              )}
+              {e.myGames > 0 && <span className="tabular-nums text-muted">você {e.myWins}V {e.myGames - e.myWins}D</span>}
+            </div>
+            <div className="mt-0.5 text-muted">{e.tip}</div>
+          </div>
+          <div className="shrink-0 text-right tabular-nums">
+            <div className={`text-[15px] font-semibold ${e.wr === null || e.fewGames ? 'text-muted' : e.wr >= 50 ? 'text-positive' : 'text-negative'}`}>{pctBr(e.wr)}</div>
+            <div className="text-[11px] text-muted">{e.n ? `${br(e.n, 0)} jogos` : 'sem dados'}</div>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -474,6 +532,7 @@ function Builds({ page, sd, championKey }: { page: ChampionPage; sd: StaticData 
 function Guide({ page, sd, championId, name }: { page: ChampionPage; sd: StaticData | null; championId: string; name: string }) {
   const guide = championGuide(championId)
   const stack = stackDef(championId)
+  const commonAdcs = page.enemyAdcs.filter((e) => e.adc && e.range !== null).slice(0, 6)
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {championId === 'Kaisa' && <KaisaGuide sd={sd} />}
@@ -484,15 +543,13 @@ function Guide({ page, sd, championId, name }: { page: ChampionPage; sd: StaticD
         </Card>
       )}
       {stack && <StackGuide page={page} championId={championId} />}
-      {page.myRange !== null && page.lane === 'BOTTOM' && page.enemyAdcs.length > 0 && (
+      {page.myRange !== null && page.lane === 'BOTTOM' && commonAdcs.length > 0 && (
         <Card title="Alcance vs os ADCs mais comuns">
           <div className="space-y-1.5 text-[12.5px]">
             <RangeRow label={name} range={page.myRange} diff={null} mine />
-            {page.enemyAdcs
-              .filter((e) => e.range !== null)
-              .map((e) => (
-                <RangeRow key={e.championKey} keyId={e.championKey} range={e.range!} diff={e.rangeDiff} />
-              ))}
+            {commonAdcs.map((e) => (
+              <RangeRow key={e.championKey} keyId={e.championKey} range={e.range!} diff={e.rangeDiff} />
+            ))}
           </div>
           <p className="mt-2 text-[11px] text-muted">Alcance de ataque básico (Data Dragon). Vermelho: ele alcança mais que você.</p>
         </Card>

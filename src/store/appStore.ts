@@ -14,7 +14,8 @@ import type {
   Tier,
 } from '../../shared/types'
 
-export type Screen = 'hub' | 'draft' | 'history' | 'notes' | 'champion' | 'settings'
+export type Screen = 'hub' | 'draft' | 'history' | 'notes' | 'champion' | 'champions' | 'settings'
+export type ChampionSort = 'name' | 'wr' | 'games'
 export type SettingsTopic = 'shortcuts' | 'overlay' | 'blocks' | 'goals' | 'client' | 'stats' | 'data' | 'system'
 
 interface AppState {
@@ -35,6 +36,10 @@ interface AppState {
   lastMatch: MatchRecord | null
   /** Página do campeão aberta (Hub). */
   champPage: { key: string; lane: Lane | null; from: Screen } | null
+
+  /** Busca, rota e ordem da aba Campeões (continuam iguais ao voltar de uma página). */
+  champList: { query: string; lane: Lane | null; sort: ChampionSort; scroll: number }
+  setChampList(patch: Partial<AppState['champList']>): void
 
   init(): Promise<void>
   setScreen(s: Screen): void
@@ -76,6 +81,10 @@ export const useApp = create<AppState>((set, get) => ({
   inGame: false,
   lastMatch: null,
   champPage: null,
+  champList: { query: '', lane: null, sort: 'name', scroll: 0 },
+  setChampList(patch) {
+    set({ champList: { ...get().champList, ...patch } })
+  },
 
   async init() {
     const [data, lcu, dataStatus, champions, draft] = await Promise.all([

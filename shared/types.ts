@@ -1043,6 +1043,8 @@ export interface CompanionApi {
   champ: {
     /** Página do campeão no Hub (seus números + elo). */
     getPage(championKey: string, lane: Lane | null): Promise<ChampionPage | null>
+    /** Rotas e win rate de todos os campeões (aba Campeões). */
+    getIndex(): Promise<ChampionIndex>
     /** Importa a build favorita (runas, feitiços e Item Set). */
     importFavorite(championKey: string): Promise<ImportResult>
   }
@@ -1123,6 +1125,27 @@ export interface PageMatchupRow {
   myWins: number
 }
 
+export interface PageAdcRow extends PageMatchupRow {
+  adc: boolean
+  /** Poucos jogos no elo: o win rate ainda varia muito. */
+  fewGames: boolean
+  range: number | null
+  rangeDiff: number | null
+  tip: string
+}
+
+export interface ChampionLane {
+  lane: Lane
+  /** Win rate no elo (normalizado: 50% = equilibrado). */
+  wr: number
+  games: number
+  /** % dos jogos do campeão nesta rota. */
+  pct: number
+}
+
+/** Aba Campeões: por chave do campeão. */
+export type ChampionIndex = Record<string, { lanes: ChampionLane[]; filters: Lane[] }>
+
 export interface PageInsight {
   tone: 'good' | 'bad'
   text: string
@@ -1160,8 +1183,8 @@ export interface ChampionPage {
   spikes: { durations: { label: string; wr: number | null }[]; slots: { slot: number; id: number; wr: number; pr: number }[] } | null
   /** Componentes da build core do mais caro ao mais barato, para planejar a volta à base. */
   shopping: { gold: number; itemId: number; forItem: number | null }[]
-  /** ADC: alcance e dica contra os ADCs mais comuns. */
-  enemyAdcs: { championKey: string; wr: number | null; n: number; range: number | null; rangeDiff: number | null; tip: string; myGames: number; myWins: number }[]
+  /** ADC: todas as matchups do bot, das mais comuns para as mais raras. `adc` = atirador; os outros são magos etc. */
+  enemyAdcs: PageAdcRow[]
   myRange: number | null
   stackHistory: { at: number; minutes: number; stacks: number; target: number | null }[]
 }
