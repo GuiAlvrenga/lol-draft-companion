@@ -7,6 +7,7 @@ import { Toggle } from './ui'
 
 const TABS: { id: Screen; label: string }[] = [
   { id: 'hub', label: 'Hub' },
+  { id: 'champions', label: 'Campeões' },
   { id: 'draft', label: 'Draft' },
   { id: 'history', label: 'Histórico' },
   { id: 'notes', label: 'Notas' },
@@ -14,7 +15,9 @@ const TABS: { id: Screen; label: string }[] = [
 ]
 
 export function TopBar() {
-  const { screen, setScreen, lcu, dataStatus, draft, data, updateSettings } = useApp()
+  const { screen, setScreen, lcu, dataStatus, draft, data, updateSettings, champPage } = useApp()
+  // A página do campeão acende a aba de onde você veio.
+  const activeTab: Screen = screen !== 'champion' ? screen : champPage?.from === 'champions' ? 'champions' : 'hub'
   const game = useGameStatus()
   const connected = Boolean(lcu?.connected)
   const patch = dataStatus?.version ? patchLabel(dataStatus.version) : '—'
@@ -33,11 +36,11 @@ export function TopBar() {
             <button
               key={t.id}
               onClick={() => setScreen(t.id)}
-              className={`relative px-3 text-[14px] font-medium transition-colors ${(screen === 'champion' ? 'hub' : screen) === t.id ? 'text-gold' : 'text-muted hover:text-text'}`}
+              className={`relative px-2 text-[14px] xl:px-3 font-medium transition-colors ${activeTab === t.id ? 'text-gold' : 'text-muted hover:text-text'}`}
             >
               {t.label}
               {t.id === 'draft' && draft?.active && <span className="absolute right-1 top-3 h-1.5 w-1.5 rounded-full bg-gold" />}
-              {(screen === 'champion' ? 'hub' : screen) === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
+              {activeTab === t.id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
             </button>
           ))}
         </nav>

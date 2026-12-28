@@ -76,6 +76,7 @@ const api: CompanionApi = {
   },
   champ: {
     getPage: (key, lane) => ipcRenderer.invoke('champ:getPage', key, lane),
+    getIndex: () => ipcRenderer.invoke('champ:getIndex'),
     importFavorite: (key) => ipcRenderer.invoke('champ:importFavorite', key),
   },
   system: {

@@ -45,6 +45,12 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.12.0
+
+- **Aba Campeões**: todos os campeões do jogo, com busca, filtro por rota e ordem por nome, win rate ou mais jogados. Clicar abre a página do campeão nas matchups, mesmo que ele não esteja na sua pool.
+- **Matchups boas e ruins**: sempre as 5 melhores e as 5 piores da rota, também para campeão muito forte ou pouco jogado.
+- **Contra todos os ADCs**: a página de um ADC lista a matchup contra cada um dos outros ADCs, com win rate, jogos, alcance e dica. Magos e outros que aparecem no bot ficam em um botão à parte.
+
 ## Novidades da 1.11.0
 
 - **Compra de peças no overlay**: a peça em destaque agora é a que mais aumenta o seu dano na hora, e não a mais cara que cabe no ouro. A conta usa os seus atributos na partida (dano, vel. de ataque, crítico), o preço e o jeito do campeão. Cada peça mostra o ganho estimado.
