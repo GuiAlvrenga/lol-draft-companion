@@ -191,7 +191,8 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
   // Começo da partida: os itens iniciais que ainda faltam comprar.
   const startBuy = !state.loading && state.shopping?.kind === 'start' ? state.shopping.parts.filter((p) => p.status !== 'owned') : []
   return (
-    <div className={`glass flex h-full items-center gap-3 rounded-xl border px-2.5 ${buy || startBuy.some((p) => p.status !== 'wait') ? 'border-positive/70' : 'border-gold/30'}`}>
+    // A janela tem largura para o pior caso; a faixa ocupa só o que mostra (o resto é transparente e o clique passa para o jogo).
+    <div className={`glass flex h-full w-fit max-w-full items-center gap-3 rounded-xl border px-2.5 ${buy || startBuy.some((p) => p.status !== 'wait') ? 'border-positive/70' : 'border-gold/30'}`}>
       <DragHandle />
       <ChampImg champ={me} version={sd?.version ?? null} size={36} />
       <div className="flex min-w-0 items-center gap-2">
@@ -266,7 +267,7 @@ function CompactStrip({ state, champs, sd, settings, blocks }: { state: OverlayS
         type="button"
         data-interactive
         onClick={() => void window.companion.overlay.setCompact(false)}
-        className="ml-auto flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11.5px] text-muted hover:border-gold/50 hover:text-text"
+        className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-[11.5px] text-muted hover:border-gold/50 hover:text-text"
         title="Abrir painel completo"
       >
         <Maximize2 size={12} />
