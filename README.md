@@ -45,6 +45,10 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.12.2
+
+- **Faixa mais curta**: ela agora tem o tamanho do que mostra, sem espaço vazio no fim. Cresce e encolhe conforme a partida.
+
 ## Novidades da 1.12.1
 
 - **A skill na faixa segue a sua build**: a build que você escolhe no Draft (ou que foi importada) não é mais trocada sozinha pela "Vs oponente" quando o oponente aparece, nem volta para a primeira da lista na partida.
