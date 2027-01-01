@@ -28,6 +28,7 @@ import {
   isCompletedItem,
   laneOf,
   powerSpikeLine,
+  answerThreats,
   recommendSituational,
   type LiveGameData,
   type LivePlayer,
@@ -321,7 +322,7 @@ export class OverlayService {
       nextSkill,
       powerSpike,
       laneGold: opponent ? { me: estimateGold(me, sd), enemy: estimateGold(opponent, sd) } : null,
-      threats,
+      threats: answerThreats(threats, myChamp, build, owned, sd),
       situational,
       note: noteKey ? (this.getNotes()[noteKey] ?? '') : '',
       // Quem decide é a janela (main): completo ou faixa compacta.
