@@ -12,6 +12,7 @@ import {
   findMe,
   powerSpikeLine,
   profileOf,
+  answerThreats,
   recommendSituational,
   type LiveGameData,
   type LivePlayer,
@@ -111,6 +112,16 @@ describe('threatEngine', () => {
     const threats = buildThreats(game, champs, sd)
     const picks = recommendSituational(threats, champs[0], [3089], [], sd)
     expect(picks[0].itemId).toBe(3157)
+  })
+
+  it('radar: cada inimigo leva o item que responde a ele', () => {
+    const threats = buildThreats(game, champs, sd)
+    const out = answerThreats(threats, champs[0], { coreItems: [3135], situational: [3102] }, [3157], sd)
+    expect(out.map((t) => [t.name, t.answer])).toEqual([
+      ['Viego', { itemId: 3157, have: 'owned' }],
+      ['Ornn', { itemId: 3135, have: 'build' }],
+      ['Syndra', { itemId: 3102, have: null }],
+    ])
   })
 
   it('linha do power spike', () => {

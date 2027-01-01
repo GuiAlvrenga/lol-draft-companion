@@ -784,6 +784,8 @@ export interface ThreatInfo {
   heals: boolean
   /** Itens completos (não componentes) no inventário. */
   items: number[]
+  /** Item que responde a ele: já comprado, já na sua build ou situacional (null). */
+  answer?: { itemId: number; have: 'owned' | 'build' | null }
 }
 
 export interface SituationalPick {
