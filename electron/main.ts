@@ -22,6 +22,7 @@ import { loadingGameData, OverlayService } from './services/overlayService'
 import { lolalyticsSlug, MatchupStats } from './services/providers/matchupStats'
 import { adcKeys, championIndex } from './services/championIndex'
 import { buildChampionPage, mainLane } from './services/championPage'
+import { MonoGames } from './services/providers/monoGames'
 import { OtpBuilds } from './services/providers/otpBuilds'
 import { runningVersion, Updater } from './services/updater'
 import { FROM_TASK_ARG, HIDDEN_ARG, TASK_APP, WinSystem } from './services/winSystem'
@@ -445,6 +446,7 @@ function registerIpc(): void {
   ipcMain.handle('builds:get', () => builds.getBuilds())
   ipcMain.handle('builds:getSelected', () => builds.getSelected())
   ipcMain.handle('builds:select', (_e, index: number) => builds.selectPlayer(Number(index)))
+  ipcMain.handle('builds:chooseRune', (_e, index: number, keystone: number) => builds.chooseRune(Number(index), Number(keystone)))
   ipcMain.handle('builds:import', () => builds.importSelected({ itemSet: true }))
   ipcMain.handle('builds:toggleFavorite', (_e, index: number) => {
     const p = builds.favoritePayload(Number(index))
@@ -635,6 +637,7 @@ app.whenReady().then(async () => {
     () => dataDragon.getStatic(),
     matchupStats,
     (key) => store.get().styles[key] ?? null,
+    new MonoGames(join(userData, 'monos'), (url) => net.fetch(url)),
   )
   draft = new DraftService(
     matchupStats,

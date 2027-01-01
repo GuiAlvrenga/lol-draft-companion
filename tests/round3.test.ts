@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ladderLabel, ladderValue, lpByDay, lpDelta, rankLabel } from '../shared/rank'
 import { modeFromMap, type MatchRecord, type StaticData } from '../shared/types'
-import { arenaPlayers, buildLanePlan, laneTip, matchupPlayer, summaryToBuild } from '../electron/services/lolaBuild'
+import { arenaPlayers, buildLanePlan, laneTip, summaryToBuild } from '../electron/services/lolaBuild'
 import { upcomingObjectives } from '../electron/services/threatEngine'
 import type { LolaMatchup } from '../electron/services/providers/matchupStats'
 
@@ -71,11 +71,6 @@ describe('builds do Lolalytics', () => {
     const b = summaryToBuild(summary, { n: 1, wr: 50 }, null)!
     expect(b.runes?.primaryStyleId).toBe(8000)
     expect(b.runes?.subStyleId).toBe(8400)
-  })
-
-  it('build "Vs oponente" só com amostra mínima', () => {
-    expect(matchupPlayer(matchup, 'Syndra', sd)?.name).toBe('Vs Syndra')
-    expect(matchupPlayer({ ...matchup, n: 10 }, 'Syndra', sd)).toBeNull()
   })
 
   it('Arena: as mais usadas, sem taxa de vitória (regra da Riot)', () => {

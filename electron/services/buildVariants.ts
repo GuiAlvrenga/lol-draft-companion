@@ -94,6 +94,15 @@ export function popularBuild(players: OtpPlayer[]): OtpPlayer | null {
   }
 }
 
+/** "Mais popular" de cada runa principal: quem usa aquela runa, com os itens feitos com ela. */
+function popularRunes(players: OtpPlayer[]): OtpBuild[] {
+  const ks = (b: OtpBuild) => b.runes!.selectedPerkIds[0]
+  const all = players.flatMap((p) => (p.runeOptions ?? []).map((build) => ({ ...p, build, games: build.games, winRate: build.winRate ?? 50 })))
+  return [...new Set(all.map((p) => ks(p.build)))]
+    .flatMap((id) => popularBuild(all.filter((p) => ks(p.build) === id))?.build ?? [])
+    .sort((a, b) => b.games - a.games)
+}
+
 /** Player com maior win rate (com amostra mínima), puxando para 50% quem tem poucas partidas. */
 export function bestWinRate(players: OtpPlayer[]): OtpPlayer | null {
   const adj = (p: OtpPlayer) => (p.winRate * p.games + 50 * 30) / (p.games + 30)
@@ -202,7 +211,7 @@ export function assembleBuilds(players: OtpPlayer[], favorite: FavoriteBuild | n
   const list: OtpPlayer[] = []
   if (favorite) list.push(favoriteEntry(favorite))
   const popular = popularBuild(players)
-  if (popular) list.push(popular)
+  if (popular) list.push({ ...popular, runeOptions: popularRunes(players) })
   const best = bestWinRate(players)
   if (best) list.push(best)
   list.push(...players.filter((p) => p.build))

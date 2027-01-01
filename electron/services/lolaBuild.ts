@@ -79,14 +79,6 @@ function aggregatePlayer(id: string, kind: OtpPlayer['kind'], name: string, regi
   }
 }
 
-/** Build "Vs <oponente>": a mais jogada nessa matchup específica. */
-export function matchupPlayer(m: LolaMatchup | null, enemyName: string, sd: StaticData | null): OtpPlayer | null {
-  if (!m || m.n < 30) return null
-  const build = summaryToBuild(m.pick, m, sd)
-  if (!build || (!build.coreItems.length && !build.runes)) return null
-  return aggregatePlayer('vs', 'Vs oponente', `Vs ${enemyName}`, `${m.n.toLocaleString('pt-BR')} jogos`, build)
-}
-
 /** ARAM: a build mais jogada e a de maior WR. */
 export function aramPlayers(page: LolaBuildPage | null, sd: StaticData | null): OtpPlayer[] {
   if (!page) return []

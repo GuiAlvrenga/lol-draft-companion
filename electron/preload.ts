@@ -38,6 +38,7 @@ const api: CompanionApi = {
     getBuilds: () => ipcRenderer.invoke('builds:get'),
     onBuilds: (cb) => subscribe<ChampionBuilds | null>('builds:state', cb),
     selectPlayer: (index) => ipcRenderer.invoke('builds:select', index),
+    chooseRune: (index, keystone) => ipcRenderer.invoke('builds:chooseRune', index, keystone),
     getSelectedPlayer: () => ipcRenderer.invoke('builds:getSelected'),
     importBuild: () => ipcRenderer.invoke('builds:import'),
     chooseStyle: (id, remember) => ipcRenderer.invoke('builds:chooseStyle', id, remember),

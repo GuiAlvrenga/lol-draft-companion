@@ -1,3 +1,4 @@
+import type { MonoGame } from '../electron/services/providers/monoGames'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -90,6 +91,12 @@ it('mais popular: a skill vem de quem usa os itens da build', () => {
   expect(pop.build!.skillOrder.join('')).toMatch(/^WQEWWR/)
 })
 
+const monoGames = (id: string): MonoGame[] =>
+  Array.from({ length: 10 }, (_, i) => ({
+    id: `${id}${i}`, at: 0, lane: 'BOTTOM', win: true, enemies: { BOTTOM: '51' }, spells: [4, 7], buys: [[9, 12]], skills: 'WQEWWRWQWQR',
+    runes: { primaryStyleId: 8000, subStyleId: 8300, selectedPerkIds: [8021, 9111, 9103, 8017, 8304, 8345, 5005, 5008, 5011] },
+  }))
+
 describe('a build escolhida continua valendo', () => {
   const champ = (id: string, key: string): ChampionSummary => ({ id, key, name: id, title: '', tags: ['Marksman'], image: '', info: { attack: 5, defense: 5, magic: 5, difficulty: 5 } })
   const players = [P('a', 200, B([1, 2, 3], 'QWEQQR', 'QWE')), P('b', 100, B([1, 2, 3], 'QWEQQR', 'QWE'))]
@@ -104,7 +111,7 @@ describe('a build escolhida continua valendo', () => {
     } as unknown as Pick<MatchupStats, 'matchup' | 'aram' | 'arena' | 'counters'>
     const lcu: BuildImporter = { connected: true, getRegion: async () => null, importRunePage: async () => {}, setSpells: async () => {}, writeItemSet: async () => {} }
     const sd = { version: 'x', spells: {}, runes: {}, abilities: {}, items: {} } as unknown as StaticData
-    return new BuildService(otp, lcu, () => [champ('Varus', '110'), champ('Caitlyn', '51')], () => ({ ...DEFAULT_SETTINGS, ...settings }), () => undefined, () => null, async () => sd, lola)
+    return new BuildService(otp, lcu, () => [champ('Varus', '110'), champ('Caitlyn', '51')], () => ({ ...DEFAULT_SETTINGS, ...settings }), () => undefined, () => null, async () => sd, lola, undefined, { games: async (p) => monoGames(p.id) })
   }
   const flush = () => new Promise((r) => setTimeout(r, 5))
   const draft = (enemy: string | null, hover = false) =>

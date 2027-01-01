@@ -256,7 +256,8 @@ export class OverlayService {
     const wr = myChamp && enemyChamp && myLane ? await this.matchupWr(myChamp, enemyChamp.key, myLane) : null
 
     // Inimigos da partida: a build "Melhor vs comp" passa a considerar a comp real.
-    this.builds.setEnemies?.(players.filter((p) => p.team !== me.team).map((p) => findChampion(p, champs)?.key ?? ''))
+    const foes = players.filter((p) => p.team !== me.team).map((p) => ({ lane: p.position, key: findChampion(p, champs)?.key ?? '' }))
+    this.builds.setEnemies?.(foes.map((f) => f.key), Object.fromEntries(foes.filter((f) => f.key && f.lane).map((f) => [f.lane, f.key])))
 
     const gameTime = Math.floor(data.gameData?.gameTime ?? 0)
     const now = Date.now()
@@ -448,6 +449,7 @@ export function loadingGameData(d: DraftState | null, champs: ChampionSummary[],
 /** Nome curto da build para o seletor do overlay, com o tipo (Mono, Main, Mais popular…). */
 export function buildLabel(p: { kind: string; name: string; alias: string | null; region: string; tier: string }): string {
   if (p.kind === 'Favorita') return `★ ${p.name}`
+  if (p.kind === 'Vs oponente') return p.name
   if (p.kind === 'Mais popular') return `Mais popular (${p.region})`
   const who = p.alias ?? p.name
   return `${p.kind === 'Maior WR' ? 'Maior WR: ' : ''}${who} • ${p.kind === 'Maior WR' ? '' : `${p.kind} • `}${p.region} ${tierLabel(p.tier)}`.replace(/\s+/g, ' ').trim()

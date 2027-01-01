@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowRight, Check, ChevronDown, Download, GitCompare, Loader2, Shield, Star, Swords, Trophy, User, Users } from 'lucide-react'
 import { useState } from 'react'
-import { buildReason, compAnswer, diffFromPopular, FEW_GAMES, hasItemOrder, isArenaBuild, isPlayerBuild, itemName, type ReasonContext } from '../../shared/buildReasons'
-import type { ImportResult, OtpPlayer, StaticData } from '../../shared/types'
+import { buildReason, compAnswer, diffFromPopular, evidenceScope, FEW_GAMES, hasItemOrder, isArenaBuild, isPlayerBuild, itemName, type ReasonContext } from '../../shared/buildReasons'
+import type { ImportResult, MonoCount, OtpPlayer, StaticData } from '../../shared/types'
 import { orderSpells } from '../../shared/types'
 import { useApp } from '../store/appStore'
 import { ItemIcon, itemRole, RuneIcon, RunesRow, SkillGrid, SpellIcon, tierPt } from './build'
@@ -14,7 +14,7 @@ const REGION: Record<string, string> = { KR: 'Coreia', EUW: 'Europa Oeste', EUN:
 
 const KIND: Record<string, { cls: string; label: string }> = {
   Favorita: { cls: 'border-gold/60 bg-gold/15 text-gold', label: 'Sua favorita' },
-  'Vs oponente': { cls: 'border-violet-400/50 bg-violet-400/10 text-violet-300', label: 'Contra o seu oponente' },
+  'Vs oponente': { cls: 'border-violet-400/50 bg-violet-400/10 text-violet-300', label: 'Recomendada' },
   'Mais popular': { cls: 'border-sky-400/40 bg-sky-400/10 text-sky-300', label: 'Mais popular' },
   'Maior WR': { cls: 'border-positive/40 bg-positive/10 text-positive', label: 'Quem mais ganha' },
   Estilo: { cls: 'border-orange-400/40 bg-orange-400/10 text-orange-300', label: 'Estilo' },
@@ -77,6 +77,11 @@ function BuildChooser({ enemyName }: { enemyName: string | null }) {
             </button>
           )}
         </h3>
+        {builds.monoProgress && (
+          <div className="mb-2.5 flex items-center gap-2 text-[12px] text-muted">
+            <Loader2 size={13} className="animate-spin" /> Lendo as partidas dos Monos para ver o que eles fazem contra {enemyName ?? 'o seu oponente'}: {builds.monoProgress.done} de {builds.monoProgress.total}
+          </div>
+        )}
         {list.length === 0 && <div className="rounded-xl border border-border bg-surface/60 p-4 text-[12.5px] text-muted">{builds.loading ? 'Buscando builds…' : (builds.error ?? 'Nenhuma build encontrada.')}</div>}
         <div className="flex flex-col gap-2.5">
           {list.map((p, i) => {
@@ -98,6 +103,7 @@ function BuildChooser({ enemyName }: { enemyName: string | null }) {
                 result={result?.id === p.id ? result.r : null}
                 champKey={builds.championKey}
                 onToggle={() => setOpen(open === p.id ? null : p.id)}
+                onRune={(k) => { setResult(null); void window.companion.draft.chooseRune(i, k) }}
                 onUse={() => void use(p, i)}
                 onFavorite={() => void window.companion.draft.toggleFavorite(i)}
               />
@@ -118,13 +124,13 @@ function Photo({ p, sd, champ }: { p: OtpPlayer; sd: StaticData | null; champ: P
   return <ChampionIcon champion={champ} size={60} />
 }
 
-function BuildCard(a: { p: OtpPlayer; connected: boolean; ctx: Ctx; photo: React.ReactNode; on: boolean; open: boolean; busy: boolean; result: ImportResult | null; champKey: string; onToggle: () => void; onUse: () => void; onFavorite: () => void }) {
+function BuildCard(a: { p: OtpPlayer; connected: boolean; ctx: Ctx; photo: React.ReactNode; on: boolean; open: boolean; busy: boolean; result: ImportResult | null; champKey: string; onRune: (keystone: number) => void; onToggle: () => void; onUse: () => void; onFavorite: () => void }) {
   const { p, ctx, on, open } = a
   const sd = ctx.sd
   const b = p.build
   if (!b) return null
   const kind = KIND[p.kind]
-  const few = p.games < FEW_GAMES && !isArenaBuild(p)
+  const few = p.games < FEW_GAMES && !isArenaBuild(p) && !p.evidence
   const title = p.alias ?? p.name
   // "Em uso" só depois de importar de verdade; escolhida sem importar mostra o Importar.
   const done = on && (!a.connected || Boolean(a.result?.ok))
@@ -151,8 +157,9 @@ function BuildCard(a: { p: OtpPlayer; connected: boolean; ctx: Ctx; photo: React
             </div>
             {/* A Riot proíbe mostrar taxa de vitória de itens da Arena. */}
             <div className="shrink-0 text-right leading-tight tabular-nums">
-              {!isArenaBuild(p) && p.winRate > 0 && <div className={`text-[22px] font-bold ${few ? 'text-muted' : p.winRate >= 55 ? 'text-positive' : 'text-text'}`}>{Math.round(p.winRate)}%</div>}
-              <div className="text-[11px] text-muted">{!isArenaBuild(p) && p.winRate > 0 ? 'vitórias em ' : ''}{nf(p.games)} jogos</div>
+              {p.evidence && <><div className="text-[22px] font-bold text-gold">{share(p.evidence.runes.find((r) => r.id === b.runes?.selectedPerkIds[0])?.games ?? 0, p.evidence.here.games)}</div><div className="text-[11px] text-muted">dos jogos com essa runa</div></>}
+              {!p.evidence && !isArenaBuild(p) && p.winRate > 0 && <div className={`text-[22px] font-bold ${few ? 'text-muted' : p.winRate >= 55 ? 'text-positive' : 'text-text'}`}>{Math.round(p.winRate)}%</div>}
+              {!p.evidence && <div className="text-[11px] text-muted">{!isArenaBuild(p) && p.winRate > 0 ? 'vitórias em ' : ''}{nf(p.games)} jogos</div>}
             </div>
           </div>
           <div className="mt-2.5 flex items-center gap-1.5">
@@ -173,11 +180,79 @@ function BuildCard(a: { p: OtpPlayer; connected: boolean; ctx: Ctx; photo: React
               {label}
             </button>
           </div>
+          <RuneChoices p={p} ctx={ctx} onRune={a.onRune} />
           {a.result && <div className={`mt-2 text-[11.5px] ${a.result.ok ? 'text-positive' : 'text-negative'}`}>{a.result.message}</div>}
         </div>
       </div>
       {open && <Details {...a} />}
     </article>
+  )
+}
+
+/** As runas principais que eles usam, com o número de jogos. Clicar troca a build inteira pela daquela runa. */
+function RuneChoices({ p, ctx, onRune }: { p: OtpPlayer; ctx: Ctx; onRune: (keystone: number) => void }) {
+  const opts = p.runeOptions ?? []
+  if (opts.length < 2) return null
+  const now = p.build?.runes?.selectedPerkIds[0]
+  const where = p.evidence ? `Runas ${evidenceScope(p.evidence, ctx.enemy)}` : isPlayerBuild(p) ? 'Runas que ele usa' : 'Runas que eles usam'
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <span className="mr-0.5 text-[11.5px] text-muted">{where}:</span>
+      {opts.slice(0, 4).map((o) => {
+        const k = o.runes!.selectedPerkIds[0]
+        return (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={k === now}
+            onClick={(e) => { e.stopPropagation(); onRune(k) }}
+            className={`flex items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-2.5 text-[11.5px] ${k === now ? 'border-gold bg-gold/15 text-text' : 'border-border bg-surface-2 text-muted hover:border-gold/50'}`}
+          >
+            <RuneIcon id={k} sd={ctx.sd} size={20} /> {ctx.sd?.runes[String(k)]?.name ?? k}
+            <b className="tabular-nums">{nf(o.games)} {o.games === 1 ? 'jogo' : 'jogos'}</b>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+const share = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '–')
+
+/** O que os Monos fizeram na situação: a conta junta e a de cada um. */
+function Evidence({ p, ctx }: { p: OtpPlayer; ctx: Ctx }) {
+  const e = p.evidence!
+  const { rune: ks, item: first, spells } = e.pick
+  const cell = (c: MonoCount) => [share(c.rune, c.games), share(c.spells, c.games), share(c.item, c.itemGames)]
+  const row = 'grid grid-cols-[1fr_64px_64px_64px_64px] items-center gap-2 px-2.5 py-1'
+  const num = 'text-center tabular-nums'
+  return (
+    <>
+      <H>O que cada Mono fez {evidenceScope(e, ctx.enemy)}</H>
+      <div className="mb-4 rounded-lg border border-border text-[12.5px]">
+        <div className={`${row} border-b border-border py-2 text-[11px] text-muted`}>
+          <span>Quantas vezes usou a recomendada</span>
+          <span className="text-center">Jogos</span>
+          <span className="flex justify-center"><RuneIcon id={ks} sd={ctx.sd} size={24} /></span>
+          <span className="flex justify-center gap-0.5">{spells.map((s) => <SpellIcon key={s} id={s} sd={ctx.sd} size={22} />)}</span>
+          <span className="flex justify-center">{first && <ItemIcon id={first} sd={ctx.sd} size={24} />}</span>
+        </div>
+        {e.players.map((m, i) => (
+          <div key={`${m.name}${i}`} className={row}>
+            <span className="truncate">{m.name} <span className="text-[11px] text-muted">{tierPt(m.tier)} {nf(m.lp)} PDL</span></span>
+            <span className={`${num} text-muted`}>{m.games}</span>
+            {cell(m).map((v, j) => <span key={j} className={num}>{v}</span>)}
+          </div>
+        ))}
+        {[[`Todos ${evidenceScope(e, ctx.enemy)}`, e.here] as const, ...(e.scope === 'all' ? [] : [['Todos, contra qualquer um', e.overall] as const])].map(([name, c], i) => (
+          <div key={name} className={`${row} ${i === 0 ? 'border-t border-border font-semibold' : 'pb-2 text-muted'}`}>
+            <span className="truncate">{name}</span>
+            <span className={num}>{c.games}</span>
+            {cell(c).map((v, j) => <span key={j} className={num}>{v}</span>)}
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 
@@ -188,7 +263,7 @@ function Details({ p, ctx, champKey, onFavorite }: { p: OtpPlayer; ctx: Ctx; cha
   const df = diffFromPopular(p, ctx.players)
   const ans = compAnswer(p, sd)
   const cost = b.coreItems.slice(0, 2).reduce((x, id) => x + (sd?.items[String(id)]?.gold ?? 0), 0)
-  const few = p.games < FEW_GAMES && !isArenaBuild(p)
+  const few = p.games < FEW_GAMES && !isArenaBuild(p) && !p.evidence
   const ordered = hasItemOrder(p)
   return (
     <div className="border-t border-border px-4 pb-4 pt-3.5">
@@ -203,7 +278,7 @@ function Details({ p, ctx, champKey, onFavorite }: { p: OtpPlayer; ctx: Ctx; cha
         {isPlayerBuild(p) && p.kind === 'Maior WR' && p.playRate !== null && (
           <Li icon={<User size={15} className="text-gold" />}>Joga {ctx.champ} em <b>{Math.round(p.playRate * 100)}%</b> das partidas.</Li>
         )}
-        {!isPlayerBuild(p) && !isArenaBuild(p) && (
+        {!isPlayerBuild(p) && !isArenaBuild(p) && !p.evidence && (
           <Li icon={<Users size={15} className="text-gold" />}><b>{nf(p.games)}</b> partidas, com <b>{d1(p.winRate)}%</b> de vitórias.</Li>
         )}
         {ans && <Li icon={<Shield size={15} className="text-positive" />}>{ans}</Li>}
@@ -219,6 +294,7 @@ function Details({ p, ctx, champKey, onFavorite }: { p: OtpPlayer; ctx: Ctx; cha
         {few && <Li icon={<AlertTriangle size={15} className="text-negative" />}>São só {p.games} partidas, então a taxa de vitória pode enganar.</Li>}
       </ul>
 
+      {p.evidence && <Evidence p={p} ctx={ctx} />}
       <H>{ordered ? 'Itens, na ordem' : 'Itens principais'}{ordered && cost > 0 && <span className="ml-2 font-normal normal-case tracking-normal">os 2 primeiros custam {nf(cost)} de ouro</span>}</H>
       <div className="mb-4 flex items-start gap-1.5">
         {b.startItems.length > 0 && <Step label="Início">{b.startItems.map((id, i) => <ItemIcon key={i} id={id} sd={sd} size={30} />)}</Step>}

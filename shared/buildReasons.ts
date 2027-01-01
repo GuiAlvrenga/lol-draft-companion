@@ -1,4 +1,4 @@
-import type { OtpPlayer, StaticData } from './types'
+import type { MonoEvidence, OtpPlayer, StaticData } from './types'
 
 /** Textos e contas dos cards de build do Draft: por que pegar cada uma. */
 
@@ -26,7 +26,7 @@ export function buildReason(p: OtpPlayer, c: ReasonContext): string {
     case 'Favorita':
       return `É a build que você salvou para ${c.champ}.`
     case 'Vs oponente':
-      return `É a mais usada contra ${c.enemy ?? 'o seu oponente'} no elo escolhido.`
+      return evidenceReason(p, c)
     case 'Mais popular':
       return p.id === 'popular' ? `Junta o que ${p.region} de ${c.champ} mais usam.` : `É a mais usada no ${p.region}.`
     case 'Maior WR':
@@ -39,6 +39,23 @@ export function buildReason(p: OtpPlayer, c: ReasonContext): string {
       return p.playRate !== null ? `Joga ${c.champ} em ${Math.round(p.playRate * 100)}% das partidas${start}.` : `Joga ${c.champ} em elo alto${start}.`
     }
   }
+}
+
+/** Onde a conta foi feita: "contra Ziggs", "contra magos na rota" ou "na rota". */
+export function evidenceScope(e: MonoEvidence, enemy: string | null): string {
+  if (e.scope === 'opponent') return `contra ${enemy ?? 'o seu oponente'}`
+  return e.scope === 'kind' && e.kindLabel ? `contra ${e.kindLabel} na rota` : 'na rota'
+}
+
+function evidenceReason(p: OtpPlayer, c: ReasonContext): string {
+  const e = p.evidence
+  const enemy = c.enemy ?? 'o seu oponente'
+  if (!e) return `É o que os Monos de ${c.champ} fazem contra ${enemy}.`
+  const ks = p.build?.runes ? c.sd?.runes[String(p.build.runes.selectedPerkIds[0])]?.name : null
+  const used = e.runes.find((r) => r.id === p.build?.runes?.selectedPerkIds[0])?.games ?? 0
+  const few = e.scope === 'opponent' ? '' : e.opponentGames ? ` Contra ${enemy} eles só têm ${e.opponentGames} ${e.opponentGames === 1 ? 'jogo' : 'jogos'}.` : ` Eles não jogaram contra ${enemy} há pouco.`
+  const where = evidenceScope(e, enemy)
+  return `${where[0].toUpperCase()}${where.slice(1)}, os Monos usaram ${ks ?? 'essa runa'} em ${used} de ${e.here.games} jogos.${few}`
 }
 
 const ANSWERS: [RegExp, string][] = [

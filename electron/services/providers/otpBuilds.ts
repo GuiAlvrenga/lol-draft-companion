@@ -121,7 +121,8 @@ export class OtpBuilds {
       games: r.games,
       winRate: toPct(r.win_rate),
       rank: r.rank,
-      build: builds[i]?.main ?? null,
+      build: builds[i]?.runes[0] ?? builds[i]?.main ?? null,
+      runeOptions: builds[i]?.runes ?? [],
       variants: builds[i]?.variants ?? [],
     }))
   }
@@ -143,10 +144,10 @@ export class OtpBuilds {
     return i ? { iconId: i.profile_id ?? null, team: team && team !== '-' ? team : null } : null
   }
 
-  private async build(puuid: string, region: string, championKey: string, lane: string): Promise<{ main: OtpBuild | null; variants: OtpBuild[] } | null> {
+  private async build(puuid: string, region: string, championKey: string, lane: string): Promise<{ main: OtpBuild | null; variants: OtpBuild[]; runes: OtpBuild[] } | null> {
     const url = `${BASE}/master_build?puu_id=${encodeURIComponent(puuid)}&platform_id=${region}`
     const raw = await this.cached(`build_${puuid.slice(0, 32)}_${region}`, url, BUILD_TTL_H)
-    return raw ? { main: parseMasterBuild(raw, championKey, lane), variants: parseBuildVariants(raw, championKey, lane) } : null
+    return raw ? { main: parseMasterBuild(raw, championKey, lane), variants: parseBuildVariants(raw, championKey, lane), runes: parseRuneOptions(raw, championKey, lane) } : null
   }
 
   private cached(name: string, url: string, ttlHours: number): Promise<unknown | null> {
@@ -220,6 +221,29 @@ export function parseBuildVariants(raw: unknown, championKey: string, lane: stri
   return (buildDetails(raw, championKey, lane, true) ?? [])
     .filter((b) => !(b.rune_main === 0 && b.core_item === 0) && (b.item_build_3?.length ?? 0) > 0)
     .map(toBuild)
+}
+
+/**
+ * Uma build por runa principal, da mais jogada para a menos. Runa e itens saem da mesma
+ * build: o resumo do DeepLoL conta cada coisa à parte e pode juntar a runa de uma com os itens de outra.
+ */
+export function parseRuneOptions(raw: unknown, championKey: string, lane: string): OtpBuild[] {
+  const groups = new Map<number, BuildDetail[]>()
+  for (const b of buildDetails(raw, championKey, lane, true) ?? []) {
+    if (b.rune_main && b.rune && b.games) groups.set(b.rune_main, [...(groups.get(b.rune_main) ?? []), b])
+  }
+  return [...groups.values()]
+    .map((list) => {
+      const games = list.reduce((a, b) => a + b.games, 0)
+      const wins = list.reduce((a, b) => a + b.games * b.win_rate, 0)
+      const built = list.map((b) => ({ n: b.games, full: Boolean(b.item_build_3?.length), b: toBuild(b) })).sort((a, b) => Number(b.full) - Number(a.full) || b.n - a.n)
+      const best = built[0].b
+      const others = built.flatMap((x) => [...x.b.coreItems, ...x.b.situational])
+      const situational = [...new Set([...best.situational, ...others])].filter((id) => !best.coreItems.includes(id) && id !== best.boots).slice(0, 8)
+      return { ...best, games, winRate: toPct(wins / games), situational }
+    })
+    .filter((b) => b.runes && b.coreItems.length > 0)
+    .sort((a, b) => b.games - a.games)
 }
 
 /** Lê a resposta de master_build e escolhe a build do player na rota pedida. */

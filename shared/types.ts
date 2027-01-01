@@ -696,6 +696,35 @@ export interface OtpPlayer {
   damageShare?: number | null
   /** Builds diferentes que o player já jogou (usadas para achar os estilos). */
   variants?: OtpBuild[]
+  /** Uma build por runa principal, da mais jogada para a menos (os itens são os feitos com aquela runa). */
+  runeOptions?: OtpBuild[]
+  /** Só na recomendada pelos Monos: o que eles fazem nessa situação. */
+  evidence?: MonoEvidence
+}
+
+/** Quantas partidas dos Monos usaram a runa, os feitiços e o 1º item recomendados. */
+export interface MonoCount {
+  games: number
+  rune: number
+  spells: number
+  itemGames: number
+  item: number
+}
+
+/** A conta por trás da build recomendada pelos Monos. */
+export interface MonoEvidence {
+  /** Recorte da conta: contra o oponente, contra campeões do mesmo tipo ou todas as partidas. */
+  scope: 'opponent' | 'kind' | 'all'
+  kindLabel: string | null
+  /** O que foi recomendado (as contagens são dele, mesmo se você trocar a runa no card). */
+  pick: { rune: number; spells: [number, number]; item: number | null }
+  /** Partidas dos Monos contra esse oponente na rota. */
+  opponentGames: number
+  here: MonoCount
+  overall: MonoCount
+  /** Runas principais usadas no recorte. */
+  runes: { id: number; games: number }[]
+  players: ({ name: string; tier: string; lp: number } & MonoCount)[]
 }
 
 export interface ChampionBuilds {
@@ -709,6 +738,8 @@ export interface ChampionBuilds {
   /** Oponente de rota usado na build "Vs oponente" e no plano da lane. */
   opponentKey?: string | null
   lanePlan?: LanePlan | null
+  /** Leitura das partidas dos Monos contra o oponente (some quando termina). */
+  monoProgress?: { done: number; total: number } | null
   /** Estilos do campeão (vazio quando ele tem um só). */
   styles?: BuildStyle[]
 }
@@ -989,6 +1020,8 @@ export interface CompanionApi {
     getBuilds(): Promise<ChampionBuilds | null>
     onBuilds(cb: (b: ChampionBuilds | null) => void): () => void
     selectPlayer(index: number): Promise<void>
+    /** Troca a runa principal da build (uma das `runeOptions`), com os itens feitos com ela. */
+    chooseRune(index: number, keystone: number): Promise<void>
     getSelectedPlayer(): Promise<number>
     importBuild(): Promise<ImportResult>
     /** Marca/desmarca a build selecionada como favorita do campeão. */
