@@ -176,6 +176,11 @@ const NEED_TAG: Record<Need, (tags: string[]) => boolean> = {
   magicpen: (t) => t.includes('MagicPenetration'),
 }
 
+function buyerClass(champ: ChampionSummary | null): 'AD' | 'AP' | 'TANK' {
+  const traits = champ ? traitsFor(champ) : null
+  return traits && traits.front >= 3 ? 'TANK' : traits?.dmg === 'AP' ? 'AP' : 'AD'
+}
+
 function needFor(t: ThreatInfo): Need {
   switch (t.profile) {
     case 'AD Burst':
@@ -223,8 +228,7 @@ export function recommendSituational(
   sd: StaticData,
   limit = 3,
 ): SituationalPick[] {
-  const traits = myChamp ? traitsFor(myChamp) : null
-  const cls: 'AD' | 'AP' | 'TANK' = traits && traits.front >= 3 ? 'TANK' : traits?.dmg === 'AP' ? 'AP' : 'AD'
+  const cls = buyerClass(myChamp)
   const ownedSet = new Set(owned)
   const picks: SituationalPick[] = []
   const used = new Set<number>()
@@ -252,6 +256,30 @@ export function recommendSituational(
     picks.push({ itemId: id, reason: 'Mais usado pelos Monos' })
   }
   return picks
+}
+
+/**
+ * O item que responde a cada inimigo do radar. Se a build já tem um desse tipo, é ele;
+ * senão, a mesma escolha de recommendSituational. Inimigos do mesmo tipo dividem o item.
+ */
+export function answerThreats(
+  threats: ThreatInfo[],
+  myChamp: ChampionSummary | null,
+  build: { coreItems: number[]; situational: number[] } | null,
+  owned: number[],
+  sd: StaticData,
+): ThreatInfo[] {
+  const cls = buyerClass(myChamp)
+  const fits = (need: Need) => (id: number) => isCompletedItem(id, sd) && NEED_TAG[need](sd.items[String(id)]?.tags ?? [])
+  return threats.map((t) => {
+    const need = needFor(t)
+    const have = owned.find(fits(need))
+    if (have) return { ...t, answer: { itemId: have, have: 'owned' } }
+    const core = build?.coreItems.find(fits(need))
+    if (core) return { ...t, answer: { itemId: core, have: 'build' } }
+    const item = build?.situational.find(fits(need)) ?? (FALLBACK[cls][need] ?? []).find((id) => sd.items[String(id)])
+    return item ? { ...t, answer: { itemId: item, have: null } } : t
+  })
 }
 
 /** Linha do Power Spike: seu próximo pico vs o momento do oponente de lane. */

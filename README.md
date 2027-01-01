@@ -53,6 +53,13 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - **Runa e itens da mesma build**: antes o card de um Mono podia juntar a runa de uma build com os itens de outra.
 - A primeira leitura de um campeão leva de 10 a 40 segundos; depois só as partidas novas são baixadas.
 
+## Novidades da 1.12.3
+
+- **Painel do overlay reorganizado** (desenho de Gui): compras, build e ameaças na esquerda; objetivos, bot 2v2 e o resto na direita.
+- **Build em 6 espaços**, como o inventário. O próximo item ganha cor conforme o ouro. Item trocado por causa do time inimigo leva o outro no canto: clicar inverte os dois.
+- **Ameaças com o item situacional** de cada inimigo. Aparecem 3; "ver os 5" mostra todos. Os itens do inimigo ficam ao clicar nele.
+- **Farm no topo do painel**, igual ao da faixa. A lista de compras perdeu os textos "mais útil agora" e "pode esperar".
+
 ## Novidades da 1.12.2
 
 - **Faixa mais curta**: ela agora tem o tamanho do que mostra, sem espaço vazio no fim. Cresce e encolhe conforme a partida.
