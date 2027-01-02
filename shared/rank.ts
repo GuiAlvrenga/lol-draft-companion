@@ -78,3 +78,22 @@ export function lpByDay(history: MatchRecord[], queue: 'SOLO' | 'FLEX'): LpDay[]
   return [...days.values()].slice(-30)
 }
 
+
+/** As últimas ranqueadas (Solo/Duo; sem nenhuma, Flex): onde você está e quanto ganhou ou perdeu nelas. */
+export function recentLp(history: MatchRecord[], count = 10): { queue: 'SOLO' | 'FLEX'; rank: string; lp: number; delta: number; games: number; values: number[] } | null {
+  for (const queue of ['SOLO', 'FLEX'] as const) {
+    const list = history.filter((h) => h.lp?.queue === queue && h.lp.delta !== null && ladderValue(h.lp.after) !== null).sort((a, b) => a.at - b.at).slice(-count)
+    const last = list.at(-1)?.lp?.after
+    if (!last) continue
+    const start = ladderValue(list[0].lp!.before)
+    return {
+      queue,
+      rank: rankLabel(last).split(' • ')[0],
+      lp: last.lp,
+      delta: list.reduce((a, h) => a + (h.lp!.delta ?? 0), 0),
+      games: list.length,
+      values: [...(start === null ? [] : [start]), ...list.map((h) => ladderValue(h.lp!.after)!)],
+    }
+  }
+  return null
+}
