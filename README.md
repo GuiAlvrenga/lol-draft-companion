@@ -45,6 +45,12 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
 
+## Novidades da 1.14.0
+
+- **Página inicial nova**: o seu main (o primeiro do Tier 1) aparece grande, com as suas vitórias, os jogos e as últimas partidas. O resto da pool fica embaixo, com a arte de cada campeão.
+- **PDL, meta da semana e patch** em quadros pequenos no canto de cima. O patch abre o que mudou para você.
+- **Arrastar continua**: solte em um tier para trocar, ou na foto grande para virar o seu main. O filtro por rota saiu da página inicial.
+
 ## Novidades da 1.13.0
 
 - **Draft travado em lista e detalhe**: as builds ficam em uma lista na esquerda, e a build aberta aparece inteira ao lado, com runas, feitiços e itens na ordem. Cada item mostra o minuto em que os Monos costumam fechar e em quantos jogos fizeram. Abrir uma build é só para ver; o botão Importar é que escolhe.
