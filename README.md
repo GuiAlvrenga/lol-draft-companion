@@ -47,9 +47,13 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 
 ## Novidades da 1.13.0
 
+- **Draft travado em lista e detalhe**: as builds ficam em uma lista na esquerda, e a build aberta aparece inteira ao lado, com runas, feitiços e itens na ordem. Cada item mostra o minuto em que os Monos costumam fechar e em quantos jogos fizeram. Abrir uma build é só para ver; o botão Importar é que escolhe.
+- **Abas no lugar de rolagem**: Build, Skills e situacionais, Quem jogou (cada Mono contra o seu oponente, com vitórias, derrotas e itens), Times e Sua nota.
+- **O que muda**: ao abrir um Mono, o que ele faz de diferente da recomendada.
+- **Plano da lane e spikes** no alto da coluna da direita, junto do 2v2 e do seu resultado contra aquele campeão.
 - **A primeira build é o que os Monos fazem contra o seu oponente**: o app lê as partidas recentes dos 10 Monos do campeão (até 40 de cada) e recomenda runa, feitiços e itens pelo que eles usaram em partidas parecidas com a sua: mesmo oponente, oponente do mesmo tipo, suporte e time inimigo parecidos. Vale para todos os campeões e substitui a build genérica do Lolalytics.
-- **A conta aparece**: em Detalhes, quantas vezes cada Mono usou a runa, os feitiços e o 1º item recomendados. Com poucos jogos contra aquele campeão, o app diz isso e usa os do mesmo tipo (magos, tanques…).
-- **Outras runas em cada card**, com o número de jogos. Clicar troca a build inteira pela daquela runa, e o botão importa essa versão.
+- **A conta aparece**: em quantos jogos eles usaram a runa, os feitiços e cada item recomendado. Com poucos jogos contra aquele campeão, o app diz isso e usa os do mesmo tipo (magos, tanques…).
+- **Outras runas em cada build**, com o número de jogos. Clicar troca a build inteira pela daquela runa, e o botão importa essa versão.
 - **Runa e itens da mesma build**: antes o card de um Mono podia juntar a runa de uma build com os itens de outra.
 - A primeira leitura de um campeão leva de 10 a 40 segundos; depois só as partidas novas são baixadas.
 

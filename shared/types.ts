@@ -700,6 +700,51 @@ export interface OtpPlayer {
   runeOptions?: OtpBuild[]
   /** Só na recomendada pelos Monos: o que eles fazem nessa situação. */
   evidence?: MonoEvidence
+  /** Contas das partidas dos Monos para o detalhe da build (só em Summoner's Rift). */
+  stats?: BuildStats
+  /** Na recomendada: o que cada Mono fez no recorte. */
+  monos?: MonoSummary[]
+  hints?: SituationalHint[]
+}
+
+/** Item da build: minuto em que costuma ser fechado e em quantos jogos foi feito. */
+export interface ItemStep {
+  id: number
+  minute: number | null
+  games: number
+  of: number
+}
+
+export interface BuildStats {
+  games: number
+  wins: number
+  /** Partidas com a runa principal da build. */
+  runeGames: number
+  spells: { ids: [number, number]; games: number }[]
+  core: ItemStep[]
+  boots: ItemStep | null
+  /** O que costuma vir depois dos itens principais. */
+  next: ItemStep | null
+  /** Partidas do Mono contra o oponente de agora (só nas builds de um player). */
+  vsGames?: number
+}
+
+export interface MonoSummary {
+  id: string
+  name: string
+  iconId: number | null
+  wins: number
+  losses: number
+  rune: number
+  spells: [number, number]
+  items: number[]
+}
+
+export interface SituationalHint {
+  id: number
+  why: string | null
+  /** O time inimigo desta partida pede por ele. */
+  hot: boolean
 }
 
 /** Quantas partidas dos Monos usaram a runa, os feitiços e o 1º item recomendados. */

@@ -2,6 +2,7 @@ import { ArrowLeftRight, Ban, Dices, FlaskConical, Hourglass, Loader2, Lock, Not
 import { useEffect, useRef, useState } from 'react'
 import type { CompXray, DraftSlot, DraftState, MatchupInfo } from '../../shared/types'
 import { BotLaneCard } from '../components/BotLaneCard'
+import { BuildDesk, type DeskTab } from '../components/BuildDesk'
 import { BuildPanel } from '../components/BuildPanel'
 import { LanePlanCard } from '../components/LanePlanCard'
 import { OpponentRecord } from '../components/OpponentRecord'
@@ -31,11 +32,11 @@ export function DraftScreen() {
 }
 
 /** Plano da lane do campeão em foco contra o oponente (quando os dois estão definidos). */
-function LanePlanFor({ allyKey, enemyKey }: { allyKey: string | null; enemyKey: string | null }) {
+function LanePlanFor({ allyKey, enemyKey, slim }: { allyKey: string | null; enemyKey: string | null; slim?: boolean }) {
   const builds = useApp((s) => s.builds)
   const plan = builds?.lanePlan
   if (!plan || !allyKey || !enemyKey || builds.championKey !== allyKey || plan.enemyKey !== enemyKey) return null
-  return <LanePlanCard plan={plan} myKey={allyKey} />
+  return <LanePlanCard plan={plan} myKey={allyKey} slim={slim} />
 }
 
 /** ARAM e Arena: sem rotas nem recomendações; só os times, a build e o Raio-X. */
@@ -402,44 +403,72 @@ function MatchupHeader({ draft, children }: { draft: DraftState; children?: Reac
   )
 }
 
-/** Depois de travar: a build e o Importar primeiro; ao lado, a sua nota e a sua rota. */
+/** Depois de travar: a lista de builds, a build aberta inteira e, ao lado, a sua nota e a sua rota. */
 function LockedDraft({ draft }: { draft: DraftState }) {
   const [pool, setPool] = useState(false)
+  const [tab, setTab] = useState<DeskTab>('build')
   const champs = useApp((s) => s.championsByKey)
-  const allyKey = draft.focus?.allyKey ?? null
   const enemyKey = draft.focus?.enemyKey ?? null
   return (
     <div className="flex min-h-0 flex-1 gap-4">
-      {pool && <Recommendations draft={draft} />}
-      <section className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-        <MatchupHeader draft={draft}>
-          <button type="button" aria-expanded={pool} onClick={() => setPool(!pool)} className="ml-auto rounded-lg border border-border px-3 py-1.5 text-[12.5px] text-muted hover:text-text">
-            {pool ? 'Esconder a sua pool' : 'Ver a sua pool'}
-          </button>
-        </MatchupHeader>
-        <BuildPanel enemyName={enemyKey ? (champs[enemyKey]?.name ?? null) : null} />
-        <LanePlanFor allyKey={allyKey} enemyKey={enemyKey} />
+      <BuildDesk
+        enemyName={enemyKey ? (champs[enemyKey]?.name ?? null) : null}
+        pool={pool}
+        onPool={() => setPool(!pool)}
+        tab={tab}
+        onTab={setTab}
+        note={
+          <>
+            {draft.opponentRecord && <OpponentRecord record={draft.opponentRecord} note={null} />}
+            <NoteCard allyKey={draft.focus?.allyKey ?? null} enemyKey={enemyKey} />
+          </>
+        }
+        teams={
+          <>
+            <TeamMatchups matchups={draft.matchups} />
+            <XrayCard ally={draft.xray.ally} enemy={draft.xray.enemy} />
+          </>
+        }
+      >
         {/* Com a pool aberta não sobra largura para a coluna da direita: ela desce para cá. */}
-        {pool && <LaneAside draft={draft} />}
-        <TeamMatchups matchups={draft.matchups} />
-        <XrayCard ally={draft.xray.ally} enemy={draft.xray.enemy} />
-      </section>
-      {!pool && (
-        <aside className="flex w-[360px] shrink-0 flex-col gap-4 overflow-y-auto pr-1 xl:w-[430px]">
-          <LaneAside draft={draft} />
+        {pool && <LaneAside draft={draft} onNote={() => setTab('note')} />}
+      </BuildDesk>
+      {pool ? (
+        <Recommendations draft={draft} />
+      ) : (
+        <aside className="flex w-[330px] shrink-0 flex-col gap-2 overflow-y-auto pr-1 xl:w-[430px]">
+          <LaneAside draft={draft} onNote={() => setTab('note')} />
         </aside>
       )}
     </div>
   )
 }
 
-function LaneAside({ draft }: { draft: DraftState }) {
+/** A sua rota: plano da lane com os spikes, o 2v2 e, em uma linha, você contra ele. */
+function LaneAside({ draft, onNote }: { draft: DraftState; onNote: () => void }) {
+  const allyKey = draft.focus?.allyKey ?? null
+  const enemyKey = draft.focus?.enemyKey ?? null
   return (
     <>
-      <NoteCard allyKey={draft.focus?.allyKey ?? null} enemyKey={draft.focus?.enemyKey ?? null} />
-      {draft.botLane && <BotLaneCard bot={draft.botLane} />}
-      {draft.opponentRecord && <OpponentRecord record={draft.opponentRecord} note={null} />}
+      <LanePlanFor allyKey={allyKey} enemyKey={enemyKey} slim />
+      {draft.botLane && <BotLaneCard bot={draft.botLane} slim />}
+      {allyKey && enemyKey && <YouVsCard draft={draft} noteKey={`${allyKey}:${enemyKey}`} enemyKey={enemyKey} onNote={onNote} />}
     </>
+  )
+}
+
+function YouVsCard({ draft, noteKey, enemyKey, onNote }: { draft: DraftState; noteKey: string; enemyKey: string; onNote: () => void }) {
+  const enemy = useApp((s) => s.championsByKey[enemyKey]?.name ?? 'ele')
+  const note = useApp((s) => s.data?.matchupNotes[noteKey])
+  const r = draft.opponentRecord?.enemyKey === enemyKey && draft.opponentRecord.games > 0 ? draft.opponentRecord : null
+  return (
+    <button type="button" onClick={onNote} className={`rounded-xl border px-3 py-1.5 text-left text-[12.5px] leading-snug hover:border-gold/50 ${note ? 'border-gold/50 bg-gold/[0.05]' : 'border-border bg-surface/60'}`}>
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-semibold">{r ? `Você ganhou ${r.wins} de ${r.games} contra ${enemy}` : `Você ainda não jogou contra ${enemy}`}</span>
+        <span className="flex shrink-0 items-center gap-1 text-gold"><NotebookPen size={12} /> {note ? 'ver nota' : 'anotar'}</span>
+      </span>
+      <span className="block truncate text-[12px] text-muted">{note ? `Sua nota: ${note}` : r?.winBuild ? `Última vitória com: ${r.winBuild}` : 'Sem nota dessa matchup.'}</span>
+    </button>
   )
 }
 

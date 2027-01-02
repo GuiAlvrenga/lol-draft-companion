@@ -17,7 +17,7 @@ function edgeText(edge: LanePhase['edge'], enemy: string): string {
 }
 
 /** Plano da lane: quem é mais forte cedo, no meio e no fim, e os power spikes de cada um. */
-export function LanePlanCard({ plan, myKey, compact = false, champs: given }: { plan: LanePlan; myKey: string; compact?: boolean; champs?: Record<string, ChampionSummary> }) {
+export function LanePlanCard({ plan, myKey, compact = false, slim = false, champs: given }: { plan: LanePlan; myKey: string; compact?: boolean; /** Coluna estreita do Draft travado. */ slim?: boolean; champs?: Record<string, ChampionSummary> }) {
   const fromStore = useApp((s) => s.championsByKey)
   const champs = given ?? fromStore
   const me = champs[myKey]?.name ?? 'Você'
@@ -35,6 +35,33 @@ export function LanePlanCard({ plan, myKey, compact = false, champs: given }: { 
           ))}
         </div>
         <p className="text-[11px] leading-snug text-muted">{plan.tip}</p>
+      </div>
+    )
+  }
+
+  if (slim) {
+    return (
+      <div className="@container rounded-xl border border-border bg-surface/60 p-3">
+        <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-gold">
+          <MapIcon size={13} /> Plano da lane
+          <span className="ml-auto font-normal normal-case tracking-normal text-muted">{plan.games.toLocaleString('pt-BR')} jogos</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {plan.phases.map((p) => (
+            <div key={p.id} className={`min-w-0 rounded-lg border px-2 py-1 ${p.edge ? EDGE_STYLE[p.edge] : 'border-border text-muted'}`}>
+              <div className="truncate text-[11px] opacity-85" title={p.label}>{p.label.split(' (')[0]}<span className="hidden @[380px]:inline"> ({p.label.split(' (')[1]}</span></div>
+              <div className="flex items-baseline justify-between gap-1 text-[13px] font-semibold">
+                <span className="truncate">{p.edge === 'me' ? me : edgeText(p.edge, enemy)}</span>
+                {p.wr !== null && <span className="text-[11.5px] tabular-nums">{dec(p.wr)}%</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-[12.5px] leading-snug">{plan.tip}</p>
+        <div className="mt-2 grid grid-cols-2 gap-3 border-t border-border pt-2 text-[12px] leading-snug">
+          <Spikes title={`Spikes: ${me}`} list={plan.spikes.me} tone="text-gold" />
+          <Spikes title={`Spikes: ${enemy}`} list={plan.spikes.enemy} tone="text-negative/90" />
+        </div>
       </div>
     )
   }

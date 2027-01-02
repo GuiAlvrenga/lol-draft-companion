@@ -205,7 +205,7 @@ export function voteBuild(votes: Vote[], sd: StaticData): OtpBuild | null {
 }
 
 /** Recomendação para a situação, com a conta que a explica. */
-export function monoPick(samples: MonoSample[], s: Situation, champions: ChampionSummary[], sd: StaticData): { build: OtpBuild; runeOptions: OtpBuild[]; evidence: MonoEvidence } | null {
+export function monoPick(samples: MonoSample[], s: Situation, champions: ChampionSummary[], sd: StaticData): { build: OtpBuild; runeOptions: OtpBuild[]; evidence: MonoEvidence; inScope: (g: MonoGame) => boolean } | null {
   const byKey = new Map(champions.map((c) => [c.key, c]))
   const champ = (k: string) => byKey.get(k)
   const mine = samples.map((x) => ({ ...x, games: x.games.filter((g) => g.lane === s.lane) })).filter((x) => x.games.length)
@@ -248,6 +248,7 @@ export function monoPick(samples: MonoSample[], s: Situation, champions: Champio
   return {
     build,
     runeOptions,
+    inScope,
     evidence: {
       scope,
       kindLabel: kind ? KIND_LABEL[kind] : null,

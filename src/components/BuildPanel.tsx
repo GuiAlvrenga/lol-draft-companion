@@ -10,9 +10,9 @@ import { ChampionIcon } from './ui'
 
 const nf = (n: number) => n.toLocaleString('pt-BR')
 const d1 = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
-const REGION: Record<string, string> = { KR: 'Coreia', EUW: 'Europa Oeste', EUN: 'Europa Leste', NA: 'América do Norte', BR: 'Brasil' }
+export const REGION: Record<string, string> = { KR: 'Coreia', EUW: 'Europa Oeste', EUN: 'Europa Leste', NA: 'América do Norte', BR: 'Brasil' }
 
-const KIND: Record<string, { cls: string; label: string }> = {
+export const KIND: Record<string, { cls: string; label: string }> = {
   Favorita: { cls: 'border-gold/60 bg-gold/15 text-gold', label: 'Sua favorita' },
   'Vs oponente': { cls: 'border-violet-400/50 bg-violet-400/10 text-violet-300', label: 'Recomendada' },
   'Mais popular': { cls: 'border-sky-400/40 bg-sky-400/10 text-sky-300', label: 'Mais popular' },
@@ -23,7 +23,7 @@ const KIND: Record<string, { cls: string; label: string }> = {
   Especialista: { cls: 'border-border bg-surface-2 text-muted', label: 'Especialista' },
 }
 
-type Ctx = ReasonContext & { mine: { w: number; l: number } }
+export type Ctx = ReasonContext & { mine: { w: number; l: number } }
 
 /** Builds do campeão em cards: o motivo de cada uma, e os detalhes ao clicar. */
 export function BuildPanel({ enemyName }: { enemyName: string | null }) {
@@ -116,12 +116,14 @@ function BuildChooser({ enemyName }: { enemyName: string | null }) {
 }
 
 /** Foto: o ícone do perfil do jogador; nas builds sem jogador, o campeão. */
-function Photo({ p, sd, champ }: { p: OtpPlayer; sd: StaticData | null; champ: Parameters<typeof ChampionIcon>[0]['champion'] }) {
+export function Photo({ p, sd, champ, size = 60 }: { p: OtpPlayer; sd: StaticData | null; champ: Parameters<typeof ChampionIcon>[0]['champion']; size?: number }) {
   const [bad, setBad] = useState(false)
+  const box = { width: size, height: size }
+  const border = size > 50 ? 'border-2' : 'border'
   if (isPlayerBuild(p) && p.iconId != null && sd && !bad)
-    return <img src={`dd://cdn/${sd.version}/img/profileicon/${p.iconId}.png`} alt="" draggable={false} onError={() => setBad(true)} className="h-[60px] w-[60px] rounded-full border-2 border-gold/50 object-cover" />
-  if (isPlayerBuild(p)) return <span className="grid h-[60px] w-[60px] place-items-center rounded-full border-2 border-border bg-surface-2 text-muted"><User size={26} /></span>
-  return <ChampionIcon champion={champ} size={60} />
+    return <img src={`dd://cdn/${sd.version}/img/profileicon/${p.iconId}.png`} alt="" draggable={false} onError={() => setBad(true)} style={box} className={`shrink-0 rounded-full ${border} border-gold/50 object-cover`} />
+  if (isPlayerBuild(p)) return <span style={box} className={`grid shrink-0 place-items-center rounded-full ${border} border-border bg-surface-2 text-muted`}><User size={Math.round(size * 0.43)} /></span>
+  return <ChampionIcon champion={champ} size={size} />
 }
 
 function BuildCard(a: { p: OtpPlayer; connected: boolean; ctx: Ctx; photo: React.ReactNode; on: boolean; open: boolean; busy: boolean; result: ImportResult | null; champKey: string; onRune: (keystone: number) => void; onToggle: () => void; onUse: () => void; onFavorite: () => void }) {
@@ -190,7 +192,7 @@ function BuildCard(a: { p: OtpPlayer; connected: boolean; ctx: Ctx; photo: React
 }
 
 /** As runas principais que eles usam, com o número de jogos. Clicar troca a build inteira pela daquela runa. */
-function RuneChoices({ p, ctx, onRune }: { p: OtpPlayer; ctx: Ctx; onRune: (keystone: number) => void }) {
+export function RuneChoices({ p, ctx, onRune }: { p: OtpPlayer; ctx: Ctx; onRune: (keystone: number) => void }) {
   const opts = p.runeOptions ?? []
   if (opts.length < 2) return null
   const now = p.build?.runes?.selectedPerkIds[0]
