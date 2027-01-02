@@ -696,6 +696,80 @@ export interface OtpPlayer {
   damageShare?: number | null
   /** Builds diferentes que o player já jogou (usadas para achar os estilos). */
   variants?: OtpBuild[]
+  /** Uma build por runa principal, da mais jogada para a menos (os itens são os feitos com aquela runa). */
+  runeOptions?: OtpBuild[]
+  /** Só na recomendada pelos Monos: o que eles fazem nessa situação. */
+  evidence?: MonoEvidence
+  /** Contas das partidas dos Monos para o detalhe da build (só em Summoner's Rift). */
+  stats?: BuildStats
+  /** Na recomendada: o que cada Mono fez no recorte. */
+  monos?: MonoSummary[]
+  hints?: SituationalHint[]
+}
+
+/** Item da build: minuto em que costuma ser fechado e em quantos jogos foi feito. */
+export interface ItemStep {
+  id: number
+  minute: number | null
+  games: number
+  of: number
+}
+
+export interface BuildStats {
+  games: number
+  wins: number
+  /** Partidas com a runa principal da build. */
+  runeGames: number
+  spells: { ids: [number, number]; games: number }[]
+  core: ItemStep[]
+  boots: ItemStep | null
+  /** O que costuma vir depois dos itens principais. */
+  next: ItemStep | null
+  /** Partidas do Mono contra o oponente de agora (só nas builds de um player). */
+  vsGames?: number
+}
+
+export interface MonoSummary {
+  id: string
+  name: string
+  iconId: number | null
+  wins: number
+  losses: number
+  rune: number
+  spells: [number, number]
+  items: number[]
+}
+
+export interface SituationalHint {
+  id: number
+  why: string | null
+  /** O time inimigo desta partida pede por ele. */
+  hot: boolean
+}
+
+/** Quantas partidas dos Monos usaram a runa, os feitiços e o 1º item recomendados. */
+export interface MonoCount {
+  games: number
+  rune: number
+  spells: number
+  itemGames: number
+  item: number
+}
+
+/** A conta por trás da build recomendada pelos Monos. */
+export interface MonoEvidence {
+  /** Recorte da conta: contra o oponente, contra campeões do mesmo tipo ou todas as partidas. */
+  scope: 'opponent' | 'kind' | 'all'
+  kindLabel: string | null
+  /** O que foi recomendado (as contagens são dele, mesmo se você trocar a runa no card). */
+  pick: { rune: number; spells: [number, number]; item: number | null }
+  /** Partidas dos Monos contra esse oponente na rota. */
+  opponentGames: number
+  here: MonoCount
+  overall: MonoCount
+  /** Runas principais usadas no recorte. */
+  runes: { id: number; games: number }[]
+  players: ({ name: string; tier: string; lp: number } & MonoCount)[]
 }
 
 export interface ChampionBuilds {
@@ -709,6 +783,8 @@ export interface ChampionBuilds {
   /** Oponente de rota usado na build "Vs oponente" e no plano da lane. */
   opponentKey?: string | null
   lanePlan?: LanePlan | null
+  /** Leitura das partidas dos Monos contra o oponente (some quando termina). */
+  monoProgress?: { done: number; total: number } | null
   /** Estilos do campeão (vazio quando ele tem um só). */
   styles?: BuildStyle[]
 }
@@ -991,6 +1067,8 @@ export interface CompanionApi {
     getBuilds(): Promise<ChampionBuilds | null>
     onBuilds(cb: (b: ChampionBuilds | null) => void): () => void
     selectPlayer(index: number): Promise<void>
+    /** Troca a runa principal da build (uma das `runeOptions`), com os itens feitos com ela. */
+    chooseRune(index: number, keystone: number): Promise<void>
     getSelectedPlayer(): Promise<number>
     importBuild(): Promise<ImportResult>
     /** Marca/desmarca a build selecionada como favorita do campeão. */

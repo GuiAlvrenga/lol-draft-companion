@@ -1,9 +1,14 @@
+import type { LolaMatchup } from './providers/matchupStats'
 import type { BuildStyle, BuildStyleId, ChampionBuilds, ChampionSummary, DraftState, FavoriteBuild, GameMode, ImportResult, Lane, LanePlan, OtpBuild, OtpPlayer, Settings, StaticData } from '../../shared/types'
+import { hasItemOrder, isPlayerBuild } from '../../shared/buildReasons'
 import { orderSpells } from '../../shared/types'
 import { adviseStyles, buildStyles } from './buildStyles'
 import { assembleBuilds } from './buildVariants'
 import { traitsFor } from './championTraits'
-import { aramPlayers, arenaPlayers, buildLanePlan, matchupPlayer } from './lolaBuild'
+import { aramPlayers, arenaPlayers, buildLanePlan } from './lolaBuild'
+import { keystone, monoPick, type MonoSample } from './monoPick'
+import { buildStats, monoSummaries, situationalHints } from './monoStats'
+import type { MonoGame, MonoGames } from './providers/monoGames'
 import type { OtpBuilds } from './providers/otpBuilds'
 import { lolalyticsSlug, normalizeWr, type MatchupStats } from './providers/matchupStats'
 
@@ -15,6 +20,9 @@ export interface BuildImporter {
   setSpells(a: number, b: number): Promise<void>
   writeItemSet(championKey: string, title: string, blocks: { type: string; items: number[] }[], mapId?: number): Promise<void>
 }
+
+/** Quanto a importação automática espera pelas partidas dos Monos. */
+const MONO_WAIT_MS = 10_000
 
 const MAP_OF_MODE: Record<GameMode, number> = { SR: 11, ARAM: 12, ARENA: 30 }
 
@@ -43,9 +51,19 @@ export class BuildService {
   lastLocked: { championKey: string; lane: Lane | null } | null = null
   /** Modo da Seleção/partida atual (ARAM e Arena usam builds próprias). */
   private mode: GameMode = 'SR'
-  /** Oponente de rota e o que veio da página de matchup. */
+  /** Partidas dos Monos já lidas, na ordem dos players. */
+  private samples: MonoSample[] = []
+  private monosReady: Promise<void> = Promise.resolve()
+  private monosLeft = 0
+  private enemyLanes: Partial<Record<Lane, string>> = {}
+  /** Runa trocada por você em cada build (id da build -> runa principal). */
+  private runeChoice = new Map<string, number>()
+  /** Oponente de rota, a build dos Monos contra ele e o que veio da página de matchup. */
   private opponent: string | null = null
   private vsPlayer: OtpPlayer | null = null
+  /** Partidas que contam para a recomendada (contra o oponente, contra o mesmo tipo ou todas). */
+  private vsScope: (g: MonoGame) => boolean = () => true
+  private matchupData: { mine: LolaMatchup; theirs: LolaMatchup | null; wr: number | null } | null = null
   private lanePlan: LanePlan | null = null
   private matchupWanted: string | null = null
   private styles: BuildStyle[] = []
@@ -62,6 +80,7 @@ export class BuildService {
     private readonly getStatic: () => Promise<StaticData | null> = async () => null,
     private readonly lola: Pick<MatchupStats, 'matchup' | 'aram' | 'arena' | 'counters'> | null = null,
     private readonly getStyle: (championKey: string) => BuildStyleId | null = () => null,
+    private readonly monos: Pick<MonoGames, 'games'> | null = null,
   ) {}
 
   /** Modo da partida (vem do mapa da Seleção/partida). Trocar de modo recarrega as builds. */
@@ -81,12 +100,14 @@ export class BuildService {
     const key = this.mode === 'SR' ? enemyKey : null
     if (key === this.opponent) return
     this.opponent = key
-    this.vsPlayer = null
+    this.runeChoice.delete('vs')
+    this.vsPlayer = this.pickFromMonos()
+    this.matchupData = null
     this.lanePlan = null
     this.matchupWanted = null
     if (this.current) {
-      this.current = { ...this.current, opponentKey: key, lanePlan: null }
-      this.reassemble()
+      this.current = { ...this.current, opponentKey: key, lanePlan: null, monoProgress: this.progress() }
+      this.reassemble(true)
     }
     void this.loadMatchup()
   }
@@ -113,30 +134,87 @@ export class BuildService {
     if (sd) this.sd = sd
     const e = table?.vs[enemy.key]
     const matchupWr = table && e ? Math.round(normalizeWr(e.vsWr, table.avgWr) * 10) / 10 : null
-    this.vsPlayer = matchupPlayer(mine, enemy.name, this.sd)
-    this.lanePlan = mine
+    this.matchupData = mine ? { mine, theirs, wr: matchupWr } : null
+    this.refreshPlan(me, enemy)
+    this.reassemble(true)
+  }
+
+  private refreshPlan(me: ChampionSummary, enemy: ChampionSummary): void {
+    const d = this.matchupData
+    this.lanePlan = d
       ? buildLanePlan({
           enemyKey: enemy.key,
           enemyName: enemy.name,
-          mine,
-          theirs,
-          matchupWr,
+          mine: d.mine,
+          theirs: d.theirs,
+          matchupWr: d.wr,
           myBuild: this.vsPlayer?.build ?? this.raw[0]?.build ?? null,
           myTraits: traitsFor(me),
           enemyTraits: traitsFor(enemy),
           sd: this.sd,
         })
       : null
-    this.current = { ...this.current, opponentKey: enemy.key, lanePlan: this.lanePlan }
+    if (this.current) this.current = { ...this.current, opponentKey: enemy.key, lanePlan: this.lanePlan }
+  }
+
+  /** Lê as partidas dos Monos (as novas; o resto está em disco). A build contra o oponente melhora conforme chegam. */
+  private loadMonos(id: string, championKey: string, players: OtpPlayer[]): void {
+    this.samples = []
+    this.monosLeft = this.monos ? players.length : 0
+    if (!this.monos) return
+    this.monosReady = Promise.all(
+      players.map(async (player, i) => {
+        const games = await this.monos!.games(player, championKey).catch(() => [])
+        if (this.wanted !== id) return
+        this.samples[i] = { player, games }
+        this.monosLeft--
+        this.refreshMonos()
+      }),
+    ).then(() => undefined)
+  }
+
+  private refreshMonos(): void {
+    if (!this.current) return
+    if (!this.opponent) return this.reassemble()
+    const champs = this.getChampions()
+    const me = champs.find((c) => c.key === this.current!.championKey)
+    const enemy = champs.find((c) => c.key === this.opponent)
+    this.vsPlayer = this.pickFromMonos()
+    if (me && enemy) this.refreshPlan(me, enemy)
+    this.current = { ...this.current, monoProgress: this.progress() }
     this.reassemble(true)
   }
 
+  private progress(): ChampionBuilds['monoProgress'] {
+    const total = this.monos ? this.raw.length : 0
+    return this.opponent && this.monosLeft > 0 ? { done: total - this.monosLeft, total } : null
+  }
+
+  /** O que os Monos fazem contra o oponente de agora, com o que já foi lido. */
+  private pickFromMonos(): OtpPlayer | null {
+    const cur = this.current
+    if (!cur?.lane || !this.opponent || !this.sd || this.mode !== 'SR') return null
+    const champs = this.getChampions()
+    const enemy = champs.find((c) => c.key === this.opponent)
+    const samples = this.samples.filter(Boolean)
+    const pick = enemy && monoPick(samples, { lane: cur.lane, opponentKey: this.opponent, enemies: this.enemyLanes }, champs, this.sd)
+    if (!pick) return null
+    this.vsScope = pick.inScope
+    return {
+      id: 'vs', kind: 'Vs oponente', playRate: null, proStreamer: null, vsComp: null, name: `Monos vs ${enemy.name}`, tag: '', alias: null,
+      region: `${pick.evidence.players.length} Monos`, tier: '', lp: 0, games: pick.build.games, winRate: pick.build.winRate ?? 0, rank: 0, build: pick.build,
+      runeOptions: pick.runeOptions, evidence: pick.evidence, monos: monoSummaries(samples, cur.lane, pick.inScope, this.sd),
+    }
+  }
+
   /** Inimigos atuais (Draft ou partida): a build "Melhor vs comp" depende deles. */
-  setEnemies(keys: string[]): void {
+  setEnemies(keys: string[], lanes: Partial<Record<Lane, string>> = {}): void {
     const sorted = [...keys].filter(Boolean).sort()
-    if (sorted.join(',') === this.enemyKeys.join(',')) return
+    if (sorted.join(',') === this.enemyKeys.join(',') && JSON.stringify(lanes) === JSON.stringify(this.enemyLanes)) return
     this.enemyKeys = sorted
-    this.reassemble()
+    this.enemyLanes = lanes
+    if (this.opponent && this.samples.length) this.refreshMonos()
+    else this.reassemble()
   }
 
   /**
@@ -166,11 +244,30 @@ export class BuildService {
   }
 
   private assemble(championKey: string): OtpPlayer[] {
-    const list = this.assembleList(championKey)
+    const list = this.assembleList(championKey).map((p) => {
+      const b = p.runeOptions?.find((o) => o.runes && keystone(o.runes) === this.runeChoice.get(p.id))
+      return b ? { ...p, build: b } : p
+    })
     const pin = this.pinned?.championKey === championKey ? this.pinned.player : null
     // A rota mudou na partida e o player escolhido não está na lista nova: a build dele continua valendo.
     if (pin && this.mode === 'SR' && !['Favorita', 'Vs oponente', 'Estilo'].includes(pin.kind) && !list.some((p) => p.id === pin.id)) list.push(pin)
-    return list
+    return list.map((p) => this.withStats(p))
+  }
+
+  /** Contas do detalhe. Na recomendada já escolhida ficam as do momento da escolha, como a build. */
+  private withStats(p: OtpPlayer, fresh = false): OtpPlayer {
+    const { sd, mode } = this
+    const lane = this.current?.lane
+    if (!p.build || !sd || !lane || mode !== 'SR') return p
+    const champs = this.getChampions()
+    const enemies = this.enemyKeys.map((k) => champs.find((c) => c.key === k)).filter((c): c is ChampionSummary => !!c)
+    const out: OtpPlayer = { ...p, hints: situationalHints(p.build.situational, enemies, sd) }
+    if (p.id === 'vs' && p.stats && !fresh) return out
+    const samples = this.samples.filter(Boolean)
+    const all = samples.flatMap((s) => s.games).filter((g) => g.lane === lane)
+    if (!isPlayerBuild(p)) return all.length ? { ...out, stats: buildStats(p.build, p.id === 'vs' ? all.filter(this.vsScope) : all, all, hasItemOrder(p), sd) } : out
+    const own = samples.find((s) => s.player.id === p.id.replace(/^bestwr-/, ''))?.games.filter((g) => g.lane === lane) ?? []
+    return { ...out, stats: own.length ? { ...buildStats(p.build, own, own, true, sd), vsGames: own.filter((g) => g.enemies[lane] === this.opponent).length } : undefined }
   }
 
   private assembleList(championKey: string): OtpPlayer[] {
@@ -183,7 +280,11 @@ export class BuildService {
     }
     const enemies = this.enemyKeys.map((k) => champs.find((c) => c.key === k)).filter((c): c is ChampionSummary => !!c)
     const list = assembleBuilds(this.raw, fav, enemies, this.sd)
-    if (this.vsPlayer) list.splice(fav ? 1 : 0, 0, this.vsPlayer)
+    if (this.vsPlayer) {
+      // Escolhida ou já importada: não muda sozinha quando chegam mais partidas.
+      const pin = this.pinned?.championKey === championKey && this.pinned.player.id === 'vs' && this.pinned.player.name === this.vsPlayer.name ? this.pinned.player : null
+      list.splice(fav ? 1 : 0, 0, pin ?? this.vsPlayer)
+    }
     const champ = champs.find((c) => c.key === championKey)
     const found = champ ? buildStyles(this.raw, champ, this.sd) : { styles: [], players: [] }
     this.styles = adviseStyles(found.styles, enemies)
@@ -218,6 +319,18 @@ export class BuildService {
     this.onBuilds(this.current)
   }
 
+  /** Troca a runa da build por outra que os Monos também usam; os itens acompanham. */
+  chooseRune(index: number, rune: number): void {
+    const p = this.current?.players[index]
+    const build = p?.runeOptions?.find((o) => o.runes && keystone(o.runes) === rune)
+    if (!p || !build) return
+    this.runeChoice.set(p.id, rune)
+    const next = this.withStats({ ...p, build }, true)
+    if (this.pinned?.championKey === this.current!.championKey && this.pinned.player.id === p.id) this.pin(this.current!.championKey, next)
+    this.current = { ...this.current!, players: this.current!.players.map((x, i) => (i === index ? next : x)) }
+    this.onBuilds(this.current)
+  }
+
   selectedPlayer(): OtpPlayer | null {
     return this.current?.players[this.selected] ?? null
   }
@@ -244,10 +357,13 @@ export class BuildService {
       return
     }
     // Seleção nova: a escolha da partida anterior não vale mais.
-    if (!this.inDraft) this.pinned = null
+    if (!this.inDraft) {
+      this.pinned = null
+      this.runeChoice.clear()
+    }
     this.inDraft = true
     this.selecting = !state.demo
-    this.setEnemies((state.enemies ?? []).map((e) => e.championKey ?? '').filter(Boolean))
+    this.setEnemies((state.enemies ?? []).map((e) => e.championKey ?? '').filter(Boolean), Object.fromEntries((state.enemies ?? []).filter((e) => e.championKey && e.lane).map((e) => [e.lane, e.championKey])))
     if (state.mode) this.setMode(state.mode)
     const key = state.myChampionKey ?? state.focus?.allyKey ?? null
     const lane = state.myLane
@@ -273,8 +389,12 @@ export class BuildService {
     this.wanted = id
     this.selected = 0
     this.raw = []
+    this.samples = []
+    this.monosLeft = 0
     this.styles = []
+    if (this.current?.championKey !== championKey) this.runeChoice.clear()
     this.vsPlayer = null
+    this.matchupData = null
     this.lanePlan = null
     this.matchupWanted = null
     // A favorita aparece na hora, antes de o DeepLoL responder.
@@ -309,6 +429,7 @@ export class BuildService {
         else if (styleIdx >= 0) this.selected = styleIdx
         this.current = result
         this.onBuilds(result)
+        if (mode === 'SR') this.loadMonos(id, championKey, withBuild)
         void this.loadMatchup()
       }
       return result
@@ -390,7 +511,10 @@ export class BuildService {
     if (this.autoImported.has(id)) return
     this.autoImported.add(id)
     const builds = await this.load(championKey, lane)
-    const player = builds.players[this.selected] ?? builds.players[0]
+    // Com o oponente na tela, espera um pouco as partidas dos Monos: é a build deles que deve ir para o jogo.
+    if (this.opponent && this.monosLeft > 0) await Promise.race([this.monosReady, new Promise((r) => setTimeout(r, MONO_WAIT_MS))])
+    if (this.current?.championKey !== championKey) return
+    const player = this.selectedPlayer() ?? builds.players[0]
     if (!player?.build) return
     // O overlay segue a build que foi para o jogo.
     this.pin(championKey, player)

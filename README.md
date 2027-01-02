@@ -32,7 +32,7 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - **Runas & Feitiços, Build e Ordem de Skills** do player selecionado: build inicial, botas + core, situacionais com mini-tag de função e a grade de skills do 1 ao 18.
 - **Importar Runas, Feitiços e Build:** cria a página de runas `DRAFT: <campeão>` (reaproveita a mesma página nas próximas vezes; se não houver espaço, substitui a página atual), troca os feitiços na Seleção e grava um Item Set na loja do jogo.
 - **Automático:** com **Auto-importar Runas** e/ou **Item Set na Loja** ligados, isso acontece sozinho quando você trava o campeão.
-- Fonte: [DeepLoL](https://www.deeplol.gg) (ranking de maestria por campeão e build de cada player), com cache de 12 h. O OneTricks.gg bloqueia acesso automático. A build é a geral do player no campeão (as fontes não separam build por matchup).
+- Fonte: [DeepLoL](https://www.deeplol.gg) (ranking de maestria por campeão e build de cada player), com cache de 12 h. O OneTricks.gg bloqueia acesso automático. A build de cada card de player é a geral dele no campeão; a recomendada contra o oponente sai das partidas uma a uma (1.13.0).
 
 ## Fase 4: overlay in-game e Radar de Ameaças
 
@@ -44,6 +44,18 @@ Estatísticas de elo alto do [Lolalytics](https://lolalytics.com) (Esmeralda+ po
 - Durante a partida aparece **"Em partida • Abrir overlay"** no topo da janela principal: clicar nele abre/fecha o overlay (útil se o atalho não funcionar). Se o chip ficar vermelho, o Windows não deixou registrar o atalho porque outro programa já usa; troque o atalho nas configurações.
 - Diagnóstico: o app grava `%APPDATA%/LoL Draft Companion/overlay.log` (partida detectada, atalho registrado, overlay aberto).
 - Funciona só em Summoner's Rift. **O jogo precisa estar em Modo Janela Sem Bordas** (Configurações → Vídeo → Modo de janela); em tela cheia nenhuma janela fica por cima.
+
+## Novidades da 1.13.0
+
+- **Draft travado em lista e detalhe**: as builds ficam em uma lista na esquerda, e a build aberta aparece inteira ao lado, com runas, feitiços e itens na ordem. Cada item mostra o minuto em que os Monos costumam fechar e em quantos jogos fizeram. Abrir uma build é só para ver; o botão Importar é que escolhe.
+- **Abas no lugar de rolagem**: Build, Skills e situacionais, Quem jogou (cada Mono contra o seu oponente, com vitórias, derrotas e itens), Times e Sua nota.
+- **O que muda**: ao abrir um Mono, o que ele faz de diferente da recomendada.
+- **Plano da lane e spikes** no alto da coluna da direita, junto do 2v2 e do seu resultado contra aquele campeão.
+- **A primeira build é o que os Monos fazem contra o seu oponente**: o app lê as partidas recentes dos 10 Monos do campeão (até 40 de cada) e recomenda runa, feitiços e itens pelo que eles usaram em partidas parecidas com a sua: mesmo oponente, oponente do mesmo tipo, suporte e time inimigo parecidos. Vale para todos os campeões e substitui a build genérica do Lolalytics.
+- **A conta aparece**: em quantos jogos eles usaram a runa, os feitiços e cada item recomendado. Com poucos jogos contra aquele campeão, o app diz isso e usa os do mesmo tipo (magos, tanques…).
+- **Outras runas em cada build**, com o número de jogos. Clicar troca a build inteira pela daquela runa, e o botão importa essa versão.
+- **Runa e itens da mesma build**: antes o card de um Mono podia juntar a runa de uma build com os itens de outra.
+- A primeira leitura de um campeão leva de 10 a 40 segundos; depois só as partidas novas são baixadas.
 
 ## Novidades da 1.12.3
 
@@ -239,6 +251,7 @@ Tudo em `%APPDATA%/LoL Draft Companion/`:
 - `ddragon/`: cache do patch (JSON + imagens)
 - `stats/`: cache das estatísticas do Lolalytics
 - `builds/`: cache das builds dos Monos (DeepLoL)
+- `monos/`: resumo das partidas recentes dos Monos (DeepLoL)
 
 ## Estrutura
 
